@@ -95,3 +95,7 @@ Tests mit echtem Replay laufen nur, wenn `testdata/test_demo.dem` vorhanden ist,
 
 Replay-Parser, Sichtprüfung und Kartendaten kommen von [awpy](https://github.com/pnxenopoulos/awpy).
 Dieses Projekt gehört nicht zu Valve. Counter-Strike ist eine Marke der Valve Corporation.
+
+## Lizenz
+
+[MIT](LICENSE)
