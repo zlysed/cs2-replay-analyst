@@ -57,7 +57,8 @@ Du brauchst Windows und CS2 über Steam. Python und alle Pakete holt [uv](https:
 winget install astral-sh.uv
 ```
 
-**2. Projekt holen:** oben auf „Code“ und „Download ZIP“ klicken und entpacken, oder:
+**2. Projekt holen:** beim [neuesten Release](https://github.com/zlysed/cs2-replay-coach/releases/latest) „Source code (zip)“ laden und
+entpacken, oder:
 
 ```powershell
 git clone https://github.com/zlysed/cs2-replay-coach.git
