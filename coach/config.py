@@ -1,11 +1,14 @@
 """Pfade und Einstellungen."""
 import json
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = Path(os.environ.get("CS2COACH_DATA", ROOT / "data"))
-GEOMETRY = ROOT / "data" / "awpy"
+FROZEN = getattr(sys, "frozen", False)  # als fertiges Windows-Programm gestartet
+HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "CS2 Replay Analyst" if FROZEN else ROOT / "data"
+DATA = Path(os.environ.get("CS2COACH_DATA", HOME))
+GEOMETRY = (DATA if FROZEN else HOME) / "awpy"
 STATIC = Path(__file__).resolve().parent / "static"
 PORT = int(os.environ.get("CS2COACH_PORT", "8765"))
 

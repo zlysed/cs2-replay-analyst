@@ -101,6 +101,15 @@ def test_full_flow_without_ai(client, monkeypatch):
     assert m["map"] == "de_mirage" and m["file"] == "x.dem.gz" and len(m["info"]["players"]) == 10
     me = next(p["steamid"] for p in m["info"]["players"] if p["name"] == "Dog")
     url = f"/api/matches/{m['id']}"
+    players = {p["steamid"]: p for p in m["info"]["players"]}
+    for sid, p in players.items():  # alle Analysen sind nach dem Hochladen fertig
+        ready = client.get(f"{url}/report/{sid}").json()
+        assert ready["ratings"] == p["ratings"] and all(0 <= v <= 100 for v in p["ratings"].values())
+        assert sum(r["kills"] for r in ready["rounds"]) <= p["kills"]
+    assert {p["won"] for p in players.values()} == {2, 7}
+    assert client.get("/api/app").json()["me"] is None
+    assert client.post(f"{url}/me/123").status_code == 404 and client.post(f"{url}/me/{me}").status_code == 200
+    assert client.get("/api/app").json()["me"] == me
 
     def run(query=""):
         client.post(f"{url}/analyse/{me}{query}")
@@ -124,6 +133,19 @@ def test_full_flow_without_ai(client, monkeypatch):
     again = run("?ai=true")
     assert "Modell fehlt." in again["ai"]["note"] and again["tips"] == rep["tips"]
     assert client.delete(url).status_code == 200 and client.get("/api/matches").json() == []
+
+
+def test_map_download_is_checked(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from coach import maps
+    class Reply:
+        def raise_for_status(self): pass
+        def iter_bytes(self, n): return [b"falsch"]
+    monkeypatch.setattr(maps, "GEOMETRY", tmp_path)
+    monkeypatch.setattr(maps.httpx, "stream", contextmanager(lambda *a, **k: iter([Reply()])))
+    monkeypatch.setattr(maps, "state", {"state": "running", "done": 0, "size": 1, "error": ""})
+    maps._work()
+    assert maps.state["state"] == "error" and "verändert" in maps.state["error"] and not maps.installed()
 
 
 @pytest.mark.skipif(not DEMO.exists(), reason="Test-Replay fehlt")

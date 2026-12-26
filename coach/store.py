@@ -14,6 +14,7 @@ def db() -> sqlite3.Connection:
     c.executescript("""
         CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY, created REAL, file TEXT, map TEXT, info TEXT);
         CREATE TABLE IF NOT EXISTS reports(match_id TEXT, steamid TEXT, created REAL, body TEXT, PRIMARY KEY(match_id, steamid));
+        CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY, value TEXT);
     """)
     return c
 
@@ -29,6 +30,10 @@ def run(sql, *args) -> list[dict]:
 
 def folder(match_id):
     return DATA / "matches" / match_id
+
+
+def set_info(match_id, info):
+    run("UPDATE matches SET info=? WHERE id=?", json.dumps(info, ensure_ascii=False), match_id)
 
 
 def add_match(match_id, file, map_name, info):
@@ -51,6 +56,16 @@ def save_report(match_id, steamid, body):
 def report(match_id, steamid):
     rows = run("SELECT body FROM reports WHERE match_id=? AND steamid=?", match_id, steamid)
     return json.loads(rows[0]["body"]) if rows else None
+
+
+def me():
+    """SteamID, die der Nutzer als seine eigene gewählt hat."""
+    rows = run("SELECT value FROM prefs WHERE key='me'")
+    return rows[0]["value"] if rows else None
+
+
+def set_me(steamid):
+    run("INSERT OR REPLACE INTO prefs VALUES('me', ?)", steamid)
 
 
 def delete(match_id):

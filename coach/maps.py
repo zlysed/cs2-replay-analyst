@@ -1,8 +1,10 @@
 """Einmalige Einrichtung: lädt die Kartengeometrie für die Sichtprüfung (47 MB).
 
-Aufruf: uv run python -m coach.maps
+Das Programm lädt sie nach einem Klick selbst. Ohne Oberfläche: uv run python -m coach.maps
 """
+import hashlib
 import io
+import threading
 import zipfile
 from pathlib import PurePosixPath
 
@@ -12,6 +14,14 @@ from .config import GEOMETRY
 
 VERSION = "2000955"
 URL = f"https://github.com/pnxenopoulos/awpy-data/releases/download/{VERSION}/geometry.zip"
+SIZE = 47446596
+SHA256 = "d24bb0ec592bf188eaedbe8d6d370f034a0bf489b4648e3d4f597c5263659db1"
+state = {"state": "idle", "done": 0, "size": SIZE, "error": ""}
+_start = threading.Lock()
+
+
+def installed() -> bool:
+    return any(GEOMETRY.glob("*/geometry/*.mesh"))
 
 
 def unpack(blob: bytes, folder) -> int:
@@ -27,11 +37,45 @@ def unpack(blob: bytes, folder) -> int:
     return count
 
 
+def download(progress=lambda done: None) -> int:
+    parts, done = [], 0
+    with httpx.stream("GET", URL, follow_redirects=True, timeout=60) as r:
+        r.raise_for_status()
+        for chunk in r.iter_bytes(1 << 18):
+            parts.append(chunk)
+            done += len(chunk)
+            if done > SIZE:
+                break
+            progress(done)
+    blob = b"".join(parts)
+    if hashlib.sha256(blob).hexdigest() != SHA256:
+        raise ValueError("Die geladene Datei ist unvollständig oder verändert.")
+    return unpack(blob, GEOMETRY / VERSION / "geometry")
+
+
+def _work():
+    try:
+        download(lambda done: state.update(done=done))
+        state.update(state="done")
+    except httpx.HTTPError:
+        state.update(state="error", error="Die Kartendaten konnten nicht geladen werden. Prüfe deine Internetverbindung.")
+    except ValueError as exc:
+        state.update(state="error", error=str(exc))
+    except OSError:
+        state.update(state="error", error="Die Kartendaten konnten nicht gespeichert werden. Ist genug Speicherplatz frei?")
+
+
+def start() -> dict:
+    with _start:
+        if state["state"] != "running" and not installed():
+            state.update(state="running", done=0, error="")
+            threading.Thread(target=_work, daemon=True).start()
+    return state
+
+
 def main():
     print(f"Lade Kartendaten von {URL}")
-    r = httpx.get(URL, follow_redirects=True, timeout=300)
-    r.raise_for_status()
-    print(f"{unpack(r.content, GEOMETRY / VERSION / 'geometry')} Karten eingerichtet.")
+    print(f"{download()} Karten eingerichtet.")
 
 
 if __name__ == "__main__":

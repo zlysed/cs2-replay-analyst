@@ -1,7 +1,7 @@
 [project]
-name = "cs2-replay-coach"
-version = "1.0.0"
-description = "Kostenloser Open-Source-Coach für CS2: misst Fehler im Replay und zeigt sie auf der Karte"
+name = "cs2-replay-analyst"
+version = "2.0.0"
+description = "Counter-Strike 2 Replay Analyst: kostenloses Open-Source-Programm, das Fehler in CS2-Replays misst und auf der Karte zeigt"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.14"
@@ -12,11 +12,13 @@ dependencies = [
     "lz4>=4.4.5",
     "numpy>=2.5.5",
     "pillow>=13.0.0",
+    "pywebview>=6.2.1",
     "uvicorn>=0.58.0",
     "vpk>=1.4.0",
 ]
 
 [dependency-groups]
 dev = [
+    "pyinstaller>=6.22.3",
     "pytest>=9.2.0",
 ]

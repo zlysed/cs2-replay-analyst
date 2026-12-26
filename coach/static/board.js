@@ -1,5 +1,5 @@
 // 2D-Karte: spielt eine Runde ab und kreist Fehler ein.
-const C = { T: "#e6b655", CT: "#7bb8ea", chalk: "#ff7a66", text: "#e8eeec" };
+const C = { T: "#e6b655", CT: "#7bb8ea", chalk: "#ff7a66", text: "#f1eff6" };
 const SIZE = 1024;
 const images = {};
 const image = (src) => (images[src] ??= Object.assign(new Image(), { src }));
@@ -61,7 +61,7 @@ export class Board {
     const isLow = (z) => this.low && z < this.info.lower;
     const low = isLow(mine.z[a]);
     const img = low ? this.low : this.top;
-    if (img?.complete && img.naturalWidth) { ctx.filter = "brightness(1.45)"; ctx.drawImage(img, 0, 0, SIZE, SIZE); ctx.filter = "none"; }
+    if (img?.complete && img.naturalWidth) { ctx.filter = "brightness(1.4) saturate(.75)"; ctx.drawImage(img, 0, 0, SIZE, SIZE); ctx.filter = "none"; }
     const unit = 1 / (this.info.scale ?? this.auto.scale);
 
     for (const s of round.areas) if (this.tick >= s.from && this.tick <= s.to && isLow(s.z) == low) {
@@ -95,7 +95,7 @@ export class Board {
       ctx.beginPath(); ctx.moveTo(x + Math.cos(yaw) * 20, y + Math.sin(yaw) * 20);
       ctx.arc(x, y, me ? 11 : 9, yaw + 0.7, yaw - 0.7 + Math.PI * 2); ctx.closePath(); ctx.fill();
       if (me) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke(); }
-      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(15,28,34,.85)"; ctx.fillStyle = me ? "#fff" : C.text;
+      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(20,18,28,.85)"; ctx.fillStyle = me ? "#fff" : C.text;
       const name = me ? "Du" : p.name.slice(0, 14);
       ctx.strokeText(name, x, y - 17); ctx.fillText(name, x, y - 17);
       ctx.globalAlpha = 1;

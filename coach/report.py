@@ -8,6 +8,28 @@ from .knowledge import NEEDS_SIGHT, TYPES, place_name
 from .rules import Analysis, meters
 
 
+GROUPS = {"Aim": ("Aim", "Movement"), "Stellung": ("Stellung",), "Granaten": ("Granaten",)}
+
+
+def ratings(a: Analysis, scenes) -> dict:
+    """Je Bereich der Anteil der Runden ohne gemessenen Fehler, in Prozent."""
+    total = len(a.rounds)
+    bad = {g: {s.round for s in scenes if TYPES[s.type]["area"] in areas} for g, areas in GROUPS.items()}
+    return {g: round(100 * (total - len(rounds)) / total) if total else None for g, rounds in bad.items()}
+
+
+def scoreboard(match, reports: dict) -> list[dict]:
+    """Alle Spieler mit ihren Werten für die Match-Übersicht."""
+    last, out = match.rounds[-1], []
+    for n, p in enumerate(match.players):
+        st, rep = match.stats.get(p["steamid"], {}), reports[p["steamid"]]
+        out.append(p | {"side": match.side(last, n), "won": sum(r["won"] for r in rep["rounds"]),
+                        **{k: st.get(k) or 0 for k in ("kills", "deaths", "assists")},
+                        **{k: round(float(st.get(k) or 0)) for k in ("adr", "kast", "headshot_pct")},
+                        "ratings": rep["ratings"]})
+    return out
+
+
 def weaknesses(scenes, limit=3) -> list[dict]:
     groups = defaultdict(list)
     for s in scenes:
@@ -70,14 +92,19 @@ def build_report(match, steamid: str, checker=None) -> dict:
     rounds = []
     for r in a.rounds:
         mine = match.side(r, a.me)
-        rounds.append({"num": r["num"], "side": mine, "won": r["winner"] == mine, "equipment": int(match.get("equipment_value", r["live"], a.me)),
+        inside = lambda e: r["live"] <= e["tick"] <= r["end"]
+        hits = [h for h in match.events["damages"] if inside(h) and h["attacker_steamid"] == a.sid and h["victim_side"] not in ("", mine)]
+        kills = [k for k in match.events["kills"] if inside(k) and k["attacker_steamid"] == a.sid and k["victim_side"] not in ("", mine)]
+        rounds.append({"damage": sum(min(h.get("dmg_health") or 0, h.get("health_pre") or 100) for h in hits), "kills": len(kills),
+                       "died": (r["num"], a.me) in a.deaths,
+                       "num": r["num"], "side": mine, "won": r["winner"] == mine, "equipment": int(match.get("equipment_value", r["live"], a.me)),
                        "timeline": timeline(match, a.me, r)})
     report = {
         "player": match.players[a.me], "map": match.map_name,
         "mates": [match.players[q]["name"] for q in match.mates(a.rounds[-1], a.me)] if a.rounds else [],
         "foes": [match.players[q]["name"] for q in match.enemies(a.rounds[-1], a.me)] if a.rounds else [],
         "stats": {k: (round(float(st[k]), 1) if isinstance(st.get(k), float) else st.get(k)) for k in ("kills", "deaths", "assists", "adr", "kast", "headshot_pct")},
-        "metrics": a.metrics, "scenes": [s.dict() | {"context": situation(match, a.me, by_num[s.round], s)} for s in scenes], "weaknesses": weaknesses(scenes), "rounds": rounds,
+        "metrics": a.metrics, "ratings": ratings(a, scenes), "scenes": [s.dict() | {"context": situation(match, a.me, by_num[s.round], s)} for s in scenes], "weaknesses": weaknesses(scenes), "rounds": rounds,
         "unchecked": [] if a.sight.known else [TYPES[t]["title"] for t in NEEDS_SIGHT],
         "tips": {}, "summary": None, "ai": {"used": False, "note": ""},
     }

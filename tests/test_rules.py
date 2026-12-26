@@ -114,3 +114,19 @@ def test_smoke_blocks_sight(make, world):
 def test_run_without_geometry_numbers_scenes(make, kill):
     s = Analysis(make(events={"kills": [kill(1000, 3, 1)]}, x=lambda x: x.__setitem__((slice(None), 1), -900), health=dead_after(1000, 1)), "1").run()
     assert [x.id for x in s] == [f"S{n}" for n in range(1, len(s) + 1)] and s
+
+
+def test_player_without_rounds_gets_an_empty_report(make):
+    from coach.report import build_report, scoreboard
+    def gone(side): side[:, 0] = ""
+    m = make(side=gone)
+    reports = {p["steamid"]: build_report(m, p["steamid"]) for p in m.players}
+    row = scoreboard(m, reports)[0]
+    assert reports["1"]["scenes"] == [] and row["won"] == 0 and row["ratings"] == {"Aim": None, "Stellung": None, "Granaten": None}
+
+
+def test_ratings_count_rounds_without_mistakes(make, kill):
+    from coach.report import build_report
+    def far(x): x[:, 1] = 5000
+    rep = build_report(make(x=far, events={"kills": [kill(1000, 3, 1)]}), "1")
+    assert "isolated" in {s["type"] for s in rep["scenes"]} and rep["ratings"]["Stellung"] == 0 and rep["rounds"][0]["died"]
