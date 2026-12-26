@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import llm, store
+from . import advice, llm, store
 from .config import DATA, PORT, STATIC
 from .demo import DemoError, load_match
 from .knowledge import TYPES
@@ -128,18 +128,18 @@ def remove(match_id: str):
     return {"ok": True}
 
 
-def _analyse(match_id: str, steamid: str, job: dict):
+def _analyse(match_id: str, steamid: str, job: dict, ai: bool):
     with work:
         try:
             job["text"] = "Fehler werden gemessen"
             m = load_match(store.folder(match_id) / "demo.dem")
             rep = build_report(m, steamid, load_checker(m.map_name))
-            store.save_report(match_id, steamid, rep)
-            try:
-                job["text"] = "KI wird geladen"
-                llm.enrich(rep, lambda t: job.update(text=t))
-            except llm.LLMError as exc:
-                rep["ai"] = {"used": False, "note": f"{exc} Du siehst die festen Trainertipps."}
+            if ai:
+                try:
+                    job["text"] = "KI wird geladen"
+                    llm.enrich(rep, lambda t: job.update(text=t))
+                except llm.LLMError as exc:
+                    rep["ai"] = {"used": False, "note": f"{exc} Du siehst die Tipps des eingebauten Coachs."}
             store.save_report(match_id, steamid, rep)
             job["state"] = "done"
         except DemoError as exc:
@@ -150,13 +150,13 @@ def _analyse(match_id: str, steamid: str, job: dict):
 
 
 @app.post("/api/matches/{match_id}/analyse/{steamid}")
-def analyse(match_id: str, steamid: str):
+def analyse(match_id: str, steamid: str, ai: bool = False):
     if steamid not in {p["steamid"] for p in _match(match_id)["info"]["players"]}:
         raise HTTPException(404, "Spieler nicht im Replay.")
     key = (match_id, steamid)
     if jobs.get(key, {}).get("state") != "running":
         jobs[key] = {"state": "running", "text": "Wartet auf eine andere Analyse" if work.locked() else "Startet"}
-        threading.Thread(target=_analyse, args=(*key, jobs[key]), daemon=True).start()
+        threading.Thread(target=_analyse, args=(*key, jobs[key], ai), daemon=True).start()
     return jobs[key]
 
 
@@ -184,6 +184,12 @@ def get_round(match_id: str, num: int):
     if not path.exists():
         raise HTTPException(404, "Runde nicht gefunden.")
     return FileResponse(path, media_type="application/json")
+
+
+@app.get("/api/ai")
+def ai_model():
+    """Freiwillige KI: nur anbieten, wenn das Modell schon installiert ist."""
+    return {"model": llm.available()}
 
 
 @app.get("/api/types")
@@ -217,7 +223,11 @@ class Question(BaseModel):
 
 @app.post("/api/matches/{match_id}/chat/{steamid}")
 def chat(match_id: str, steamid: str, q: Question):
-    msgs = llm.chat_messages(_report(match_id, steamid), [t.model_dump() for t in q.history], q.text, q.round)
+    rep = _report(match_id, steamid)
+    if not rep["ai"]["used"]:
+        line = json.dumps({"t": advice.answer(rep, q.text, q.round)}) + "\n"
+        return StreamingResponse(iter([line]), media_type="application/x-ndjson")
+    msgs = llm.chat_messages(rep, [t.model_dump() for t in q.history], q.text, q.round)
 
     def stream():
         try:

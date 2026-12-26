@@ -100,7 +100,7 @@ function pick(match) {
 
 function waiting(match, player, mine) {
   const text = h("p", { class: "lead", "aria-live": "polite" });
-  show(h("div", { class: "wait" }, h("h1", {}, "Der Coach schaut sich dein Match an"), text, h("p", { class: "soft" }, "Das Messen dauert Sekunden, die KI braucht je nach Match ein paar Minuten.")));
+  show(h("div", { class: "wait" }, h("h1", {}, "Der Coach schaut sich dein Match an"), text, h("p", { class: "soft" }, "Das dauert meistens nur ein paar Sekunden. Mit KI-Texten können es ein paar Minuten werden.")));
   const poll = async () => {
     if (mine !== view) return;
     try {
@@ -155,18 +155,21 @@ async function table(match, player, mine) {
   const sceneRow = (s) => h("button", { class: "scene", "data-id": s.id, onclick: () => jump(s) }, h("b", {}, `Runde ${s.round}`), h("span", {}, s.text, h("br"), h("span", { class: "soft" }, `${s.facts.Ort}, ${s.facts.Lage}`)),
     h("span", { class: "tip" }, rep.tips[s.id] ?? titles[s.type]?.fix ?? ""));
   const titles = await api("/types");
+  const aiBox = h("div");
+  if (!rep.ai.used) api("/ai").then((a) => a.model && aiBox.append(h("p", { class: "note" }, "Auf deinem PC ist ein KI-Modell installiert. ", h("button", { class: "link", onclick: async () => { await post(`/matches/${match.id}/analyse/${player}?ai=true`); route(); } }, "Tipps mit KI ausformulieren")))).catch(() => {});
 
   const panes = {
     "Übersicht": () => [
-      rep.ai.note ? h("p", { class: "note" }, rep.ai.note, " ", rep.ai.used ? null : h("button", { class: "link", onclick: async () => { await post(`/matches/${match.id}/analyse/${player}`); route(); } }, "Mit KI neu analysieren")) : null,
+      rep.ai.note ? h("p", { class: "note" }, rep.ai.note) : null,
       rep.unchecked.length ? h("p", { class: "note" }, `Für ${mapName(match.map)} fehlen Kartendaten. Nicht geprüft: ${rep.unchecked.join(", ")}.`) : null,
       rep.summary ? h("p", { class: "lead" }, rep.summary) : null,
       rep.weaknesses.length ? h("div", {}, h("h2", {}, "Daran solltest du arbeiten"), rep.weaknesses.map((w) => h("section", { class: "weak" },
         h("header", {}, h("h3", {}, w.title), h("span", { class: "soft" }, `${w.count}-mal`)),
-        h("p", {}, w.ai?.analysis ?? w.why), h("p", { class: "goal" }, w.ai?.goal ?? w.fix),
+        h("p", {}, w.analysis ?? w.ai?.analysis ?? w.why), h("p", { class: "goal" }, w.goal ?? w.ai?.goal ?? w.fix),
         h("div", { class: "sceneList" }, w.scenes.map((id) => sceneRow(byId[id]))), h("p", {}, h("b", {}, "Übung: "), w.drill)))) : h("p", { class: "lead" }, "Keine der geprüften Fehlerarten kam vor. Starkes Match."),
       h("h2", {}, "Deine Messwerte"),
       h("dl", { class: "metrics" }, Object.entries(rep.metrics).filter(([, m]) => m.wert != null).flatMap(([k, m]) => [h("dt", {}, k, h("small", {}, m.basis)), h("dd", {}, `${String(m.wert).replace(".", ",")} ${m.einheit}`)])),
+      aiBox,
     ],
     "Alle Szenen": () => {
       const box = h("div", { class: "sceneList" }), sel = h("select", { "aria-label": "Fehlerart", onchange: () => fill() }, h("option", { value: "" }, `Alle Fehlerarten (${rep.scenes.length})`),

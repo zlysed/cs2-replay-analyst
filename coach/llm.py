@@ -54,13 +54,25 @@ def ensure_model() -> str:
     if not models:
         raise LLMError("In LM Studio ist kein Sprachmodell installiert.")
     want = cfg["llm_model"].lower()
-    name = next((m for m in models if want in m.lower()), models[0])
+    name = next((m for m in models if want in m.lower()), None)
+    if not name:
+        raise LLMError(f"Das KI-Modell „{cfg['llm_model']}“ ist in LM Studio nicht installiert.")
     loaded = _lms("ps", "--json", timeout=30).stdout
     if name not in loaded:
         done = _lms("load", name, "--context-length", str(cfg["llm_context"]), "--ttl", str(cfg["llm_idle_seconds"]), "-y", timeout=300)
         if done.returncode:
             raise LLMError("Das KI-Modell konnte nicht geladen werden. Ist genug Grafikspeicher frei (CS2 läuft noch)?")
     return name
+
+
+def available() -> str | None:
+    """Name des eingestellten Modells, falls installiert. Startet nichts."""
+    try:
+        rows = json.loads(_lms("ls", "--json", timeout=15).stdout or "[]")
+    except (LLMError, ValueError):
+        return None
+    want = settings()["llm_model"].lower()
+    return next((m["modelKey"] for m in rows if m.get("type") == "llm" and want in m["modelKey"].lower()), None)
 
 
 def ask_json(model: str, prompt: str, schema: dict, max_tokens=2500) -> dict:
@@ -81,7 +93,8 @@ def numbers(text) -> set[str]:
 
 def grounded(text: str, *sources) -> bool:
     """True, wenn jede Zahl im Text auch in den Quellen steht und der Text sauber ist."""
-    if re.search(r"[{}<>\u3040-\u9fff]", text):
+    known = json.dumps(sources, ensure_ascii=False)
+    if any(c not in known or c in "{}" for c in re.findall(r"[{}<>\u3040-\u9fff]", text)):  # Namen wie "<3" sind erlaubt
         return False
     allowed = {"1", "2"}.union(*(numbers(json.dumps(s, ensure_ascii=False)) for s in sources))
     return numbers(text) <= allowed
@@ -120,7 +133,7 @@ def batches(scenes, size=4) -> list[list[dict]]:
 
 
 def enrich(report: dict, progress=lambda text: None) -> None:
-    """Ergänzt den Bericht um KI-Texte. Verworfenes fällt auf die festen Texte zurück."""
+    """Ergänzt den Bericht um KI-Texte. Verworfenes behält den Text des eingebauten Coachs."""
     if not report["scenes"]:
         return
     model = ensure_model()
@@ -155,8 +168,8 @@ def enrich(report: dict, progress=lambda text: None) -> None:
     for w in report["weaknesses"]:
         hit = next((x for x in raw.get("schwaechen", []) if x.get("typ") == w["type"]), None)
         if hit and grounded(hit["analyse"] + " " + hit["vorsatz"], data):
-            w["ai"] = {"analysis": hit["analyse"].strip(), "goal": hit["vorsatz"].strip()}
-    report["ai"] = {"used": True, "model": model, "note": f"{dropped} KI-Tipps ohne Beleg verworfen, dort steht der feste Tipp." if dropped else ""}
+            w |= {"analysis": hit["analyse"].strip(), "goal": hit["vorsatz"].strip()}
+    report["ai"] = {"used": True, "model": model, "note": f"{dropped} KI-Tipps ohne Beleg verworfen, dort steht der Tipp des eingebauten Coachs." if dropped else ""}
 
 
 def chat_messages(report: dict, history: list[dict], question: str, round_num: int | None) -> list[dict]:

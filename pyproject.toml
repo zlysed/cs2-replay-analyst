@@ -1,7 +1,7 @@
 [project]
 name = "cs2-replay-coach"
 version = "0.1.0"
-description = "Misst Fehler in CS2-Replays und lässt eine lokale KI sie erklären"
+description = "Kostenloser Open-Source-Coach für CS2: misst Fehler im Replay und zeigt sie auf der Karte"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.14"

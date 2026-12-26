@@ -3,6 +3,7 @@ from collections import defaultdict
 
 import numpy as np
 
+from . import advice
 from .knowledge import NEEDS_SIGHT, TYPES, place_name
 from .rules import Analysis, meters
 
@@ -17,7 +18,7 @@ def weaknesses(scenes, limit=3) -> list[dict]:
         k = TYPES[kind]
         best = sorted(items, key=lambda s: (-s.severity, s.tick))[:3]
         out.append({"type": kind, "title": k["title"], "area": k["area"], "why": k["why"], "fix": k["fix"], "drill": k["drill"],
-                    "count": len(items), "rounds": sorted({s.round for s in items}), "scenes": [s.id for s in best], "ai": None})
+                    "count": len(items), "rounds": sorted({s.round for s in items}), "scenes": [s.id for s in best]})
     return out
 
 
@@ -71,7 +72,7 @@ def build_report(match, steamid: str, checker=None) -> dict:
         mine = match.side(r, a.me)
         rounds.append({"num": r["num"], "side": mine, "won": r["winner"] == mine, "equipment": int(match.get("equipment_value", r["live"], a.me)),
                        "timeline": timeline(match, a.me, r)})
-    return {
+    report = {
         "player": match.players[a.me], "map": match.map_name,
         "mates": [match.players[q]["name"] for q in match.mates(a.rounds[-1], a.me)] if a.rounds else [],
         "foes": [match.players[q]["name"] for q in match.enemies(a.rounds[-1], a.me)] if a.rounds else [],
@@ -80,6 +81,8 @@ def build_report(match, steamid: str, checker=None) -> dict:
         "unchecked": [] if a.sight.known else [TYPES[t]["title"] for t in NEEDS_SIGHT],
         "tips": {}, "summary": None, "ai": {"used": False, "note": ""},
     }
+    advice.apply(report)
+    return report
 
 
 def replay_round(match, rnd: dict, every=8) -> dict:

@@ -18,6 +18,8 @@ def test_check_tips_drops_unknown_scenes_and_invented_numbers():
     assert check_tips(tip("S9", "Text"), s) == {}
     assert check_tips(tip("S1", "Du hattest 87 HP."), s) == {}
     assert check_tips(tip("S1", 'Die tats{"ä}che ist, warte.'), s) == {}
+    heart = {"S1": SCENE | {"others": ["Trahun <3 V"]}}
+    assert check_tips(tip("S1", "Trahun <3 V wartet auf dich."), heart)
     for junk in (None, [], {"tipps": None}, {"tipps": ["x", {"szene": "S1"}]}):
         assert check_tips(junk, s) == {}
 
@@ -89,28 +91,38 @@ def test_bad_uploads_are_explained_and_cleaned_up(client, tmp_path):
 @pytest.mark.skipif(not DEMO.exists(), reason="Test-Replay fehlt")
 def test_full_flow_without_ai(client, monkeypatch):
     from coach import llm
-    def off():
-        raise llm.LLMError("LM Studio aus.")
+    def off(*a, **k):
+        raise AssertionError("Ohne Zustimmung darf keine KI starten")
     monkeypatch.setattr(llm, "ensure_model", off)
+    monkeypatch.setattr(llm, "_lms", off)
     r = client.post("/api/matches", content=gzip.compress(DEMO.read_bytes(), 1), headers={"x-filename": "..%2F..%2Fx.dem.gz"})
     assert r.status_code == 200, r.text
     m = r.json()
     assert m["map"] == "de_mirage" and m["file"] == "x.dem.gz" and len(m["info"]["players"]) == 10
     me = next(p["steamid"] for p in m["info"]["players"] if p["name"] == "Dog")
     url = f"/api/matches/{m['id']}"
-    client.post(f"{url}/analyse/{me}")
-    for _ in range(200):
-        if client.get(f"{url}/status/{me}").json()["state"] != "running":
-            break
-        time.sleep(0.1)
-    rep = client.get(f"{url}/report/{me}").json()
+
+    def run(query=""):
+        client.post(f"{url}/analyse/{me}{query}")
+        for _ in range(200):
+            if client.get(f"{url}/status/{me}").json()["state"] != "running":
+                break
+            time.sleep(0.1)
+        return client.get(f"{url}/report/{me}").json()
+    rep = run()
     ids = {s["id"] for s in rep["scenes"]}
-    assert len(rep["weaknesses"]) == 3 and all(set(w["scenes"]) <= ids for w in rep["weaknesses"])
-    assert all(s["context"]["ablauf_davor"] for s in rep["scenes"])
-    assert rep["ai"]["used"] is False and "LM Studio aus" in rep["ai"]["note"]
+    assert len(rep["weaknesses"]) == 3 and all(set(w["scenes"]) <= ids and w["analysis"] and w["goal"] for w in rep["weaknesses"])
+    assert set(rep["tips"]) == ids and rep["summary"] and rep["ai"] == {"used": False, "note": ""}
     rnd = client.get(f"{url}/rounds/1").json()
     assert len(rnd["players"]) == 10 and len(rnd["ticks"]) == len(rnd["players"][0]["x"])
-    assert "LM Studio aus" in client.post(f"{url}/chat/{me}", json={"text": "Runde 2?"}).text
+    said = client.post(f"{url}/chat/{me}", json={"text": "Was war in Runde 9?"}).json()["t"]
+    assert "Runde 9" in said and "[S" in said
+
+    def missing():
+        raise llm.LLMError("Modell fehlt.")
+    monkeypatch.setattr(llm, "ensure_model", missing)
+    again = run("?ai=true")
+    assert "Modell fehlt." in again["ai"]["note"] and again["tips"] == rep["tips"]
     assert client.delete(url).status_code == 200 and client.get("/api/matches").json() == []
 
 
