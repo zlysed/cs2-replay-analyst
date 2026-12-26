@@ -1,0 +1,120 @@
+import gzip
+import importlib
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+DEMO = Path(__file__).parent.parent / "testdata" / "test_demo.dem"
+SCENE = {"id": "S1", "type": "repeek", "round": 7, "text": "3 s nach dem Kill", "facts": {"Leben": 42, "Ort": "Mid", "Lage": "1 gegen 3"}, "others": []}
+
+
+def test_check_tips_drops_unknown_scenes_and_invented_numbers():
+    from coach.llm import check_tips
+    s = {"S1": SCENE}
+    tip = lambda i, t: {"tipps": [{"szene": i, "tipp": t}]}
+    assert check_tips(tip("S1", "Mit 42 HP bleibst du in Deckung."), s) == {"S1": "Mit 42 HP bleibst du in Deckung."}
+    assert check_tips(tip("S9", "Text"), s) == {}
+    assert check_tips(tip("S1", "Du hattest 87 HP."), s) == {}
+    assert check_tips(tip("S1", 'Die tats{"ä}che ist, warte.'), s) == {}
+    for junk in (None, [], {"tipps": None}, {"tipps": ["x", {"szene": "S1"}]}):
+        assert check_tips(junk, s) == {}
+
+
+def test_batches_never_mix_mistake_types():
+    from coach.llm import batches
+    scenes = [{"id": n, "type": t} for n, t in enumerate(["a", "b"] * 5 + ["c"])]
+    got = batches(scenes)
+    assert all(len({s["type"] for s in b}) == 1 and len(b) <= 4 for b in got)
+    assert sorted(s["id"] for b in got for s in b) == list(range(11))
+
+
+def test_chat_flags_invented_numbers(monkeypatch):
+    from coach import llm
+    class Reply:
+        def __init__(self, text): self.text = text
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def raise_for_status(self): pass
+        def iter_lines(self): return ["data: " + json.dumps({"choices": [{"delta": {"content": self.text}}]}), "data: [DONE]"]
+    monkeypatch.setattr(llm, "ensure_model", lambda: "m")
+    ask = lambda text: "".join(llm.chat_stream([{"role": "user", "content": "Runde 5, 42 HP"}]))
+    for text, flagged in (("In Runde 5 hattest du 42 HP.", False), ("Du hattest 87 HP.", True)):
+        monkeypatch.setattr(llm.httpx, "stream", lambda *a, _t=text, **k: Reply(_t))
+        assert ("Hinweis:" in ask(text)) is flagged
+
+
+def test_map_setup_stays_in_its_folder(tmp_path):
+    import io
+    import zipfile
+    from coach.maps import unpack
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name in ("de_mirage.mesh", "../../evil.mesh", "note.txt"):
+            z.writestr(name, "x")
+    assert unpack(buf.getvalue(), tmp_path / "a" / "b") == 2
+    assert sorted(f.name for f in tmp_path.rglob("*") if f.is_file()) == ["de_mirage.mesh", "evil.mesh"]
+    assert not (tmp_path / "evil.mesh").exists()
+
+
+def test_overview_levels():
+    from coach.radar import parse_overview
+    o = parse_overview('"x"{ "pos_x" "-3453" // c\n "pos_y" "2887" "scale" "7" "verticalsections" { "default" { "AltitudeMax" "10000" "AltitudeMin" "-495" } "lower" { "AltitudeMax" "-495" "AltitudeMin" "-10000" } } }')
+    assert o["x"] == -3453 and o["levels"][1] == {"name": "lower", "max": -495.0, "min": -10000.0}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    from starlette.testclient import TestClient
+    from coach import config, radar, server, store
+    for mod in (config, radar, server, store):
+        monkeypatch.setattr(mod, "DATA", tmp_path)
+    return TestClient(server.app, base_url="http://127.0.0.1:8765")
+
+
+def test_foreign_host_and_origin_rejected(client):
+    assert client.get("/api/matches").status_code == 200
+    assert client.get("/api/matches", headers={"host": "evil.example"}).status_code == 403
+    assert client.get("/api/matches", headers={"origin": "http://evil.example"}).status_code == 403
+
+
+def test_bad_uploads_are_explained_and_cleaned_up(client, tmp_path):
+    for body in (b"", b"hello world", gzip.compress(b"nope"), b"\x1f\x8bkaputt", b"PBDEMS2\0" + b"\1" * 99):
+        r = client.post("/api/matches", content=body, headers={"x-filename": "a.dem"})
+        assert r.status_code == 422 and r.json()["detail"]
+    assert client.get("/api/matches").json() == [] and list((tmp_path / "matches").iterdir()) == []
+
+
+@pytest.mark.skipif(not DEMO.exists(), reason="Test-Replay fehlt")
+def test_full_flow_without_ai(client, monkeypatch):
+    from coach import llm
+    def off():
+        raise llm.LLMError("LM Studio aus.")
+    monkeypatch.setattr(llm, "ensure_model", off)
+    r = client.post("/api/matches", content=gzip.compress(DEMO.read_bytes(), 1), headers={"x-filename": "..%2F..%2Fx.dem.gz"})
+    assert r.status_code == 200, r.text
+    m = r.json()
+    assert m["map"] == "de_mirage" and m["file"] == "x.dem.gz" and len(m["info"]["players"]) == 10
+    me = next(p["steamid"] for p in m["info"]["players"] if p["name"] == "Dog")
+    url = f"/api/matches/{m['id']}"
+    client.post(f"{url}/analyse/{me}")
+    for _ in range(200):
+        if client.get(f"{url}/status/{me}").json()["state"] != "running":
+            break
+        time.sleep(0.1)
+    rep = client.get(f"{url}/report/{me}").json()
+    ids = {s["id"] for s in rep["scenes"]}
+    assert len(rep["weaknesses"]) == 3 and all(set(w["scenes"]) <= ids for w in rep["weaknesses"])
+    assert all(s["context"]["ablauf_davor"] for s in rep["scenes"])
+    assert rep["ai"]["used"] is False and "LM Studio aus" in rep["ai"]["note"]
+    rnd = client.get(f"{url}/rounds/1").json()
+    assert len(rnd["players"]) == 10 and len(rnd["ticks"]) == len(rnd["players"][0]["x"])
+    assert "LM Studio aus" in client.post(f"{url}/chat/{me}", json={"text": "Runde 2?"}).text
+    assert client.delete(url).status_code == 200 and client.get("/api/matches").json() == []
+
+
+@pytest.mark.skipif(not DEMO.exists(), reason="Test-Replay fehlt")
+def test_truncated_demo_does_not_crash(client):
+    r = client.post("/api/matches", content=DEMO.read_bytes()[:20_000_000], headers={"x-filename": "cut.dem"})
+    assert r.status_code in (200, 422)
