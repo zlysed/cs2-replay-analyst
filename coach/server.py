@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__, advice, llm, maps, store
+from . import __version__, advice, llm, maps, steam, store
 from .config import DATA, PORT, STATIC
 from .demo import DemoError, load_match
 from .knowledge import TYPES
@@ -203,6 +203,18 @@ def choose_me(match_id: str, steamid: str):
     if steamid not in {p["steamid"] for p in _match(match_id)["info"]["players"]}:
         raise HTTPException(404, "Spieler nicht im Replay.")
     store.set_me(steamid)
+    return {"ok": True}
+
+
+@app.post("/api/replays/open")
+def open_replays():
+    """Öffnet den Replay-Ordner von CS2 im Explorer."""
+    try:
+        steam.open_replays()
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, "Windows konnte den Replay-Ordner nicht öffnen.") from exc
     return {"ok": True}
 
 

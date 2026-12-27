@@ -23,13 +23,14 @@ Viele Analyse-Tools kosten jeden Monat Geld. Dieses hier gehört allen und läuf
 
 1. **[CS2-Replay-Analyst.exe herunterladen](https://github.com/zlysed/cs2-replay-analyst/releases/latest/download/CS2-Replay-Analyst.exe)** und doppelklicken. Eine Installation ist nicht nötig.
 2. Beim ersten Start einmal auf **Laden** klicken. Das holt die Kartendaten (47 MB).
-3. Replay ins Fenster ziehen und auf deinen Namen klicken. Fertig.
+3. Auf **CS2-Replay-Ordner öffnen** klicken, Replay ins Fenster ziehen und deinen Namen anklicken. Fertig.
 
 > **Windows warnt beim ersten Start?** Das Programm hat keine gekaufte Signatur, deshalb kennt Windows den Herausgeber
 > nicht. Klicke auf „Weitere Informationen“ und „Trotzdem ausführen“. Der komplette Code steht hier offen, und du kannst
 > das Programm auch [selbst bauen](#selbst-bauen).
 
-**Wo finde ich mein Replay?** In CS2 unter „Ansehen“ → „Deine Matches“ → Herunterladen. Die `.dem` liegt dann unter
+**Wo finde ich mein Replay?** In CS2 unter „Ansehen“ → „Deine Matches“ → Herunterladen. Der Link **CS2-Replay-Ordner öffnen**
+im Programm bringt dich direkt zur `.dem`, auch wenn CS2 auf einem anderen Laufwerk liegt. Von Hand findest du sie unter
 `…\Counter-Strike Global Offensive\game\csgo\replays`. FACEIT-Demos gehen direkt als `.dem.zst` oder `.dem.gz`.
 
 ## Kostenlos, und das bleibt so

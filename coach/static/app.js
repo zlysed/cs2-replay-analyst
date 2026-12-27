@@ -68,8 +68,12 @@ function home(list, info, alive) {
   const file = h("input", { type: "file", accept: ".dem,.zst,.gz,.bz2", hidden: true, onchange: () => file.files[0] && send(file.files[0]) });
   const state = h("div", { class: "state", "aria-live": "polite" });
   const btn = h("button", { class: "btn", onclick: () => file.click() }, "Replay auswählen");
+  const folder = h("button", { class: "link", onclick: async () => {
+    try { await post("/replays/open"); if (!btn.disabled) state.replaceChildren(); }
+    catch (e) { if (!btn.disabled) state.replaceChildren(h("p", { class: "err" }, e.message)); }
+  } }, "CS2-Replay-Ordner öffnen");
   const drop = h("section", { class: "card drop" },
-    h("div", {}, h("h2", {}, "Neues Replay analysieren"), h("p", { class: "soft" }, "Zieh eine Datei hierher. In CS2 findest du sie unter Ansehen, Deine Matches, Herunterladen. FACEIT-Demos gehen auch gepackt."), state), btn, file);
+    h("div", {}, h("h2", {}, "Neues Replay analysieren"), h("p", { class: "soft" }, "Lade dein Match in CS2 herunter (Ansehen, Deine Matches, Herunterladen). Öffne dann den Ordner und zieh die .dem-Datei hierher. FACEIT-Demos gehen auch gepackt."), h("p", {}, folder), state), btn, file);
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) send(e.dataTransfer.files[0]); });
