@@ -21,6 +21,7 @@ for dist in sorted(metadata.distributions(), key=lambda d: d.metadata["Name"].lo
     texts = [f for f in dist.files or [] if re.search(r"(licen[sc]e|copying|notice)", f.name, re.I) and f.suffix.lower() in ("", ".txt", ".md", ".rst")]
     label = dist.metadata.get("License-Expression") or (dist.metadata.get("License") or "").split("\n")[0]
     parts.append(f"{'=' * 70}\n{dist.metadata['Name']} {dist.version}  {label}\n\n" + "\n\n".join(f.locate().read_text("utf8", "replace") for f in texts if f.locate().is_file()))
+parts.append(f"{'=' * 70}\nSchibsted Grotesk (Schrift)  OFL-1.1\n\n" + Path("coach/static/fonts/OFL.txt").read_text("utf8"))
 Path("build").mkdir(exist_ok=True)
 Path("build/lizenzen.txt").write_text("\n\n".join(parts), "utf8")
 datas.append(("build/lizenzen.txt", "coach/static"))

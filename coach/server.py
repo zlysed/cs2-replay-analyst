@@ -36,7 +36,9 @@ async def local_only(request: Request, call_next):
     origin = request.headers.get("origin")
     if request.headers.get("host") not in HOSTS or (origin and origin.removeprefix("http://") not in HOSTS):
         return JSONResponse({"detail": "Nur lokal erreichbar."}, 403)
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers.setdefault("Cache-Control", "no-cache")  # nach einem Update nie alte Oberfläche mischen
+    return response
 
 
 def _unpack(src: Path, dst: Path):

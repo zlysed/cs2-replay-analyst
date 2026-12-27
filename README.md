@@ -9,13 +9,13 @@
 Lade dein CS2-Replay in das Programm und sieh auf der Karte, was du besser machen kannst.<br>
 Viele Analyse-Tools kosten jeden Monat Geld. Dieses hier gehört allen und läuft komplett auf deinem PC.
 
-[![Herunterladen](https://img.shields.io/badge/Herunterladen-f%C3%BCr_Windows-ff7a66?style=for-the-badge)](https://github.com/zlysed/cs2-replay-analyst/releases/latest/download/CS2-Replay-Analyst.exe)
+[![Herunterladen](https://img.shields.io/badge/Herunterladen-f%C3%BCr_Windows-ffe14a?style=for-the-badge)](https://github.com/zlysed/cs2-replay-analyst/releases/latest/download/CS2-Replay-Analyst.exe)
 
 [![Kostenlos](https://img.shields.io/badge/Preis-0_%E2%82%AC-46c79a?style=flat-square)](#kostenlos-und-das-bleibt-so)
 [![Open Source, MIT](https://img.shields.io/badge/Open_Source-MIT-7bb8ea?style=flat-square)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10_%7C_11-e6b655?style=flat-square)](#loslegen)
 
-![Analyse mit Runden ohne Fehler, Fehlerarten und Schaden pro Runde](docs/bilder/analyse.png)
+![Analyse: der größte Fehler als Standbild auf der Karte, darunter alle Runden und drei Werte](docs/bilder/analyse.png)
 
 </div>
 
@@ -51,14 +51,14 @@ im Programm bringt dich direkt zur `.dem`, auch wenn CS2 auf einem anderen Laufw
 
 **Alle Spieler im Vergleich**
 
-K/D, ADR, KAST und dazu Aim, Stellung und Granaten für beide Teams. Der beste Wert im Match hat einen Stern.
+K/D, ADR, KAST und dazu Aim, Stellung und Granaten für beide Teams. Der beste Wert im Match ist fett.
 
 <img src="docs/bilder/uebersicht.png" alt="Übersicht mit beiden Teams und ihren Werten">
 
 </td>
 <td width="50%" valign="top">
 
-**2D-Replay mit eingekreisten Fehlern**
+**2D-Replay mit eingezeichneten Fehlern**
 
 Ein Klick auf eine Szene spielt sie auf der Karte ab, samt Tipp für genau diese Situation.
 
@@ -68,12 +68,13 @@ Ein Klick auf eine Szene spielt sie auf der Karte ab, samt Tipp für genau diese
 </tr>
 </table>
 
-<div align="center"><img src="docs/bilder/karte.gif" width="420" alt="Die 2D-Karte spielt eine Runde ab und kreist den Fehler ein"></div>
+<div align="center"><img src="docs/bilder/karte.gif" width="760" alt="Die Szene läuft auf der Karte und friert beim Fehler ein, der Abstand zum Mitspieler ist eingezeichnet"></div>
 
-- **Deine drei größten Schwächen** mit echten Szenen, einer klaren Regel und einer Übung
+- **Dein größter Fehler zuerst:** die Szene als Standbild auf der Karte, mit eingezeichnetem Abstand oder Winkel
+- **Alle Fehlerarten** mit echten Szenen, einer klaren Regel und einer Übung
 - **Runde für Runde:** Schaden, Kills und Fehler auf einen Blick
 - **Coach fragen:** zu Runden, Aim, Stärken oder Übungen
-- **Fehler-Lexikon** mit allen Regeln und Übungen
+- **Fehler-Lexikon** mit einer Skizze, der Regel und einer Übung zu jedem Fehler
 
 ### Diese Fehler erkennt das Programm
 
@@ -111,7 +112,7 @@ git clone https://github.com/zlysed/cs2-replay-analyst.git
 cd cs2-replay-analyst
 uv run python -m coach                        # direkt starten
 uv run pyinstaller --noconfirm programm.spec  # dist\CS2-Replay-Analyst.exe bauen
-uv run pytest                                 # Tests
+uv run python -m pytest                       # Tests
 ```
 
 Tests mit echtem Replay laufen nur, wenn `testdata/test_demo.dem` vorhanden ist, zum Beispiel das
@@ -141,5 +142,6 @@ Eine Szene ist falsch bewertet, oder dir fehlt eine Regel? Öffne ein
 ## Lizenz und Dank
 
 [MIT](LICENSE). Replay-Parser, Sichtprüfung und Kartendaten kommen von [awpy](https://github.com/pnxenopoulos/awpy).
+Die Schrift ist [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) (SIL OFL 1.1).
 Die Lizenzen aller mitgelieferten Pakete findest du im Programm unten links. Die Bilder zeigen ein öffentliches Test-Replay mit
 geänderten Namen. Dieses Projekt gehört nicht zu Valve, Counter-Strike ist eine Marke der Valve Corporation.
