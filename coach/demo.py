@@ -4,15 +4,17 @@ from dataclasses import dataclass, field
 import numpy as np
 import polars as pl
 
+from .lang import T
+
 FLOATS = ("x", "y", "z", "yaw", "pitch")
 INTS = ("health", "armor", "equipment_value", "flashbangs", "smoke_grenades", "he_grenades", "fire_grenades")
-BOOLS = ("is_crouched", "is_jumping", "is_scoped")
-STRINGS = ("active_weapon", "side", "place")
+BOOLS = ("is_crouched", "is_jumping", "is_scoped", "has_defuser")
+STRINGS = ("active_weapon", "side", "place", "inventory", "primary_weapon", "secondary_weapon")
 EVENTS = ("kills", "damages", "shots", "blinds", "smokes", "fires", "bomb")
 
 
 class DemoError(Exception):
-    """Replay nicht lesbar; Text ist für den Nutzer bestimmt."""
+    """Replay nicht lesbar; das Textpaar ist für den Nutzer bestimmt."""
 
 
 @dataclass
@@ -110,21 +112,22 @@ def load_match(path) -> Match:
             if r["freeze_end_tick"] is not None and not r["is_knife_round"] and r["end_tick"] > r["freeze_end_tick"]
         ]
         if not rounds:
-            raise DemoError("Im Replay ist keine vollständige Runde enthalten.")
+            raise DemoError(T("Im Replay ist keine vollständige Runde enthalten.", "The replay does not contain a complete round."))
         first, last = rounds[0]["start"], rounds[-1]["end"] + int(5 * rate)
         snaps = demo.snapshots(start_tick=first, end_tick=last)
         places = demo.ticks(["m_szLastPlaceName"])
     except DemoError:
         raise
     except Exception as exc:  # awpy meldet defekte Dateien mit verschiedenen Typen
-        raise DemoError(f"Das Replay ist beschädigt oder unvollständig ({type(exc).__name__}).") from exc
+        raise DemoError(T(f"Das Replay ist beschädigt oder unvollständig ({type(exc).__name__}).",
+                          f"The replay is damaged or incomplete ({type(exc).__name__}).")) from exc
 
     roster = [{"steamid": str(r["steamid"]), "name": r["name"] or "?"}
               for r in demo.players.iter_rows(named=True) if r["steamid"]]
     seen = set(snaps.filter(pl.col("health") > 0)["steamid"].cast(pl.String).unique().to_list())
     players = [p for p in {p["steamid"]: p for p in roster}.values() if p["steamid"] in seen]
     if not players:
-        raise DemoError("Im Replay wurden keine Spieler gefunden.")
+        raise DemoError(T("Im Replay wurden keine Spieler gefunden.", "No players were found in the replay."))
 
     ticks = snaps["tick"].unique().sort().to_numpy().astype(np.int64)
     col = {p["steamid"]: n for n, p in enumerate(players)}
@@ -153,10 +156,10 @@ def load_match(path) -> Match:
     data["side"] = side
 
     events = {n: [_clean(r) for r in getattr(demo, n).iter_rows(named=True)] for n in EVENTS}
-    # Ein Eintrag je Granate: Wurf- und Endpunkt
+    # Ein Eintrag je Granate: Endpunkt und Flugbahn bis zum Aufgehen
     nades = (demo.grenades.sort("tick").group_by("entity_id", "entity_serial", "start_tick", maintain_order=True)
              .agg(pl.col("type", "thrower_steamid", "thrower_side", "end_tick").first(),
-                  pl.col("x", "y", "z").last(), pl.col("x").first().alias("x0"), pl.col("y").first().alias("y0")))
+                  pl.col("x", "y", "z").last(), pl.concat_list("tick", "x", "y", "z").alias("path")))
     events["grenades"] = [_clean(r) for r in nades.iter_rows(named=True)]
     stats = {str(r["steamid"]): r for r in demo.stats.iter_rows(named=True)}
     return Match(header.get("map_name") or "?", rate, players, rounds, ticks, data, events, stats)

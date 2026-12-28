@@ -1,6 +1,6 @@
 [project]
 name = "cs2-replay-analyst"
-version = "2.2.0"
+version = "2.3.0"
 description = "Counter-Strike 2 Replay Analyst: kostenloses Open-Source-Programm, das Fehler in CS2-Replays misst und auf der Karte zeigt"
 readme = "README.md"
 license = "MIT"

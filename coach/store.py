@@ -5,6 +5,7 @@ import sqlite3
 import time
 
 from .config import DATA
+from .lang import system_lang
 
 
 def db() -> sqlite3.Connection:
@@ -58,14 +59,27 @@ def report(match_id, steamid):
     return json.loads(rows[0]["body"]) if rows else None
 
 
-def me():
-    """SteamID, die der Nutzer als seine eigene gewählt hat."""
-    rows = run("SELECT value FROM prefs WHERE key='me'")
+def pref(key):
+    rows = run("SELECT value FROM prefs WHERE key=?", key)
     return rows[0]["value"] if rows else None
 
 
+def set_pref(key, value):
+    run("INSERT OR REPLACE INTO prefs VALUES(?, ?)", key, value)
+
+
+def me():
+    """SteamID, die der Nutzer als seine eigene gewählt hat."""
+    return pref("me")
+
+
 def set_me(steamid):
-    run("INSERT OR REPLACE INTO prefs VALUES('me', ?)", steamid)
+    set_pref("me", steamid)
+
+
+def lang():
+    """Gewählte Sprache, sonst die von Windows."""
+    return pref("lang") or system_lang()
 
 
 def delete(match_id):

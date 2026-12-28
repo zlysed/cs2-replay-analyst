@@ -41,7 +41,7 @@ def crosshair_match(make, kill, hurt, pitch):
 def test_crosshair_too_low_and_ok(make, world, kill, hurt):
     hidden = world(lambda a, b: b[0] > 4000 or b[1] > 50)
     s = Analysis(crosshair_match(make, kill, hurt, 8), "1", hidden).crosshair()
-    assert len(s) == 1 and s[0].tick == 1000 and s[0].severity == 3 and "zu tief" in s[0].text
+    assert len(s) == 1 and s[0].tick == 1000 and s[0].severity == 3 and "zu tief" in s[0].text["de"] and "too low" in s[0].text["en"]
     a = Analysis(crosshair_match(make, kill, hurt, 1), "1", hidden)
     assert a.crosshair() == [] and a.metrics["Höhenfehler beim Kontakt"]["wert"] == 1.0
 
@@ -64,7 +64,7 @@ def test_multi_angle(make, world, kill):
     assert len(s) == 1 and s[0].facts["Gegner mit Sicht auf dich"] == 2 and s[0].severity == 3
     assert Analysis(make(events=ev, health=dead_after(1000, 1)), "1", world()).multi_angle() == []
     turned = make(events=ev, yaw=lambda y: y.__setitem__((slice(None), 0), 180), health=dead_after(1000, 1))
-    assert "von hinten" in Analysis(turned, "1").multi_angle()[0].text
+    assert "von hinten" in Analysis(turned, "1").multi_angle()[0].text["de"]
 
 
 def test_repeek_and_static_exclude_each_other(make, world, kill, hurt):
@@ -74,7 +74,7 @@ def test_repeek_and_static_exclude_each_other(make, world, kill, hurt):
     wall = world(lambda a, b: b[0] > 4000)
     a = Analysis(make(events=ev, x=hide, health=gone), "1", wall)
     s = a.repeek()
-    assert len(s) == 1 and s[0].severity == 3 and "Kill an P4" in s[0].text and a.static() == []
+    assert len(s) == 1 and s[0].severity == 3 and "Kill an P4" in s[0].text["de"] and a.static() == []
     never_hidden = Analysis(make(events=ev, health=gone), "1", wall)
     assert never_hidden.repeek() == []
 

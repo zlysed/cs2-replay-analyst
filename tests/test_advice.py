@@ -26,7 +26,7 @@ def test_hopeless_rounds_suggest_saving():
 
 def test_place_names_are_readable():
     from coach.knowledge import place_name
-    assert [place_name(x) for x in ("TRamp", "PalaceInterior", "BombsiteA", "Shop")] == ["T Ramp", "Palace Interior", "A-Spot", "Shop"]
+    assert [place_name(x)["de"] for x in ("TRamp", "PalaceInterior", "BombsiteA", "Shop")] == ["T Ramp", "Palace Interior", "A-Spot", "Shop"]
 
 
 def test_moving_shot_tip_depends_on_speed_and_jump():
@@ -34,16 +34,16 @@ def test_moving_shot_tip_depends_on_speed_and_jump():
     assert "voll gelaufen" in f(95) and "zu früh" in f(45) and "Sprung" in f(95, "ja") and "AWP" in f(95, gun="awp")
 
 
-@pytest.fixture(scope="module")
-def reports():
+@pytest.fixture(scope="module", params=["de", "en"])
+def reports(request):
     if not DEMO.exists():
         pytest.skip("Test-Replay fehlt")
     from coach.demo import load_match
-    from coach.report import build_report
+    from coach.report import build_report, localize
     from coach.sight import load_checker
     m = load_match(DEMO)
     c = load_checker(m.map_name)
-    return [build_report(m, p["steamid"], c) for p in m.players]
+    return [localize(build_report(m, p["steamid"], c), request.param) for p in m.players]
 
 
 def test_every_real_scene_gets_a_grounded_tip(reports):
@@ -51,6 +51,15 @@ def test_every_real_scene_gets_a_grounded_tip(reports):
         assert set(r["tips"]) == {s["id"] for s in r["scenes"]}
         for s in r["scenes"]:
             assert grounded(r["tips"][s["id"]], s), (s["text"], r["tips"][s["id"]])
+
+
+def test_answers_in_english(reports):
+    r = max(reports, key=lambda r: len(r["scenes"]))
+    ask = lambda q, n=None: advice.answer(r, q, n, "en")
+    assert "not analysed" in ask("What happened in round 30?") and ask("round 2").startswith("Round 2")
+    assert "Drill" in ask("How can I improve?") and ask("What went wrong in this round?", 3).startswith("Round 3")
+    assert "cannot answer" in ask("What is the capital of France?")
+    assert ask("How is my aim?") != ask("Did I throw good flashes?")
 
 
 def test_answers(reports):

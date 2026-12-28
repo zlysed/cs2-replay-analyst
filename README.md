@@ -9,6 +9,9 @@
 Lade dein CS2-Replay in das Programm und sieh auf der Karte, was du besser machen kannst.<br>
 Viele Analyse-Tools kosten jeden Monat Geld. Dieses hier gehört allen und läuft komplett auf deinem PC.
 
+**English:** Free and open source CS2 replay analysis that runs entirely on your PC. No subscription, no account.<br>
+The whole program is available in English, switch at the bottom left.
+
 [![Herunterladen](https://img.shields.io/badge/Herunterladen-f%C3%BCr_Windows-ffe14a?style=for-the-badge)](https://github.com/zlysed/cs2-replay-analyst/releases/latest/download/CS2-Replay-Analyst.exe)
 
 [![Kostenlos](https://img.shields.io/badge/Preis-0_%E2%82%AC-46c79a?style=flat-square)](#kostenlos-und-das-bleibt-so)
@@ -58,11 +61,11 @@ K/D, ADR, KAST und dazu Aim, Stellung und Granaten für beide Teams. Der beste W
 </td>
 <td width="50%" valign="top">
 
-**2D-Replay mit eingezeichneten Fehlern**
+**2D-Replay mit allem, was zählt**
 
-Ein Klick auf eine Szene spielt sie auf der Karte ab, samt Tipp für genau diese Situation.
+Sichtkegel, Smokes, Mollys, Flashes und HEs, dazu über jedem Spieler alle Waffen und Granaten, die er gerade hat.
 
-<img src="docs/bilder/replay.png" alt="2D-Karte mit Liste der Fehlerszenen">
+<img src="docs/bilder/replay.png" alt="2D-Karte mit Sichtkegeln, Smokes, Flugbahnen und der Ausrüstung über jedem Spieler">
 
 </td>
 </tr>
@@ -71,10 +74,23 @@ Ein Klick auf eine Szene spielt sie auf der Karte ab, samt Tipp für genau diese
 <div align="center"><img src="docs/bilder/karte.gif" width="760" alt="Die Szene läuft auf der Karte und friert beim Fehler ein, der Abstand zum Mitspieler ist eingezeichnet"></div>
 
 - **Dein größter Fehler zuerst:** die Szene als Standbild auf der Karte, mit eingezeichnetem Abstand oder Winkel
+- **Karte zum Anfassen:** zoomen, verschieben und drehen, A- und B-Spot sind eingezeichnet
 - **Alle Fehlerarten** mit echten Szenen, einer klaren Regel und einer Übung
 - **Runde für Runde:** Schaden, Kills und Fehler auf einen Blick
 - **Coach fragen:** zu Runden, Aim, Stärken oder Übungen
 - **Fehler-Lexikon** mit einer Skizze, der Regel und einer Übung zu jedem Fehler
+- **Deutsch und Englisch**, jederzeit umschaltbar
+
+### Karte bedienen
+
+| | Maus | Taste |
+| --- | --- | --- |
+| Zoomen | Mausrad (über dem Standbild mit Strg) oder Doppelklick | `+` `-` |
+| Verschieben | ziehen | |
+| Drehen | mit der rechten Maustaste ziehen | `Q` `E` |
+| Zurücksetzen | Knopf rechts oben | `0` |
+
+Die Tasten gelten im 2D-Replay. Sichtkegel und Ausrüstung lassen sich rechts oben auf der Karte ausblenden.
 
 ### Diese Fehler erkennt das Programm
 
@@ -100,8 +116,8 @@ erfundenen Zahlen werden verworfen, inhaltlich kann eine KI trotzdem falschliege
 ## Ehrliche Grenzen
 
 - Erkannt wird nur, wofür es eine Regel gibt. Geräusche und Absprachen stehen nicht im Replay.
-- Die Sichtprüfung kennt Wände und Smokes, aber keine Türen, Flammen oder andere Spieler.
-- Die Kartenbilder kommen aus deinem installierten CS2. Ohne CS2 und auf einigen Nebenkarten wie Italy fehlt das Bild.
+- Die Sichtprüfung kennt Wände und Smokes, aber keine Türen, Flammen oder andere Spieler. Das gilt auch für die Sichtkegel.
+- Kartenbilder, Waffensymbole und die genauen Bombenplätze kommen aus deinem installierten CS2. Ohne CS2 stehen dort Namen, und ohne CS2 auf einigen Nebenkarten wie Italy fehlt das Bild.
 
 ## Selbst bauen
 
@@ -129,6 +145,7 @@ flowchart LR
 | Datei | Aufgabe |
 | --- | --- |
 | `coach/demo.py`, `coach/sight.py` | Replay einlesen, Sichtlinien prüfen |
+| `coach/radar.py`, `coach/sites.py` | Karten, Symbole und Bombenplätze aus CS2 lesen |
 | `coach/rules.py` | Fehlerregeln und Schwellenwerte |
 | `coach/advice.py`, `coach/knowledge.py` | Tipps, Übungen und Antworten |
 | `coach/server.py`, `coach/static/` | lokaler Server und Oberfläche |

@@ -1,10 +1,13 @@
 import gzip
 import importlib
 import json
+import re
 import time
 from pathlib import Path
 
 import pytest
+
+from coach.lang import T
 
 DEMO = Path(__file__).parent.parent / "testdata" / "test_demo.dem"
 SCENE = {"id": "S1", "type": "repeek", "round": 7, "text": "3 s nach dem Kill", "facts": {"Leben": 42, "Ort": "Mid", "Lage": "1 gegen 3"}, "others": []}
@@ -72,7 +75,7 @@ def client(tmp_path, monkeypatch):
     from coach import config, radar, server, store
     for mod in (config, radar, server, store):
         monkeypatch.setattr(mod, "DATA", tmp_path)
-    return TestClient(server.app, base_url="http://127.0.0.1:8765")
+    return TestClient(server.app, base_url="http://127.0.0.1:8765", headers={"x-lang": "de"})
 
 
 def test_foreign_host_and_origin_rejected(client):
@@ -124,15 +127,69 @@ def test_full_flow_without_ai(client, monkeypatch):
     assert set(rep["tips"]) == ids and rep["summary"] and rep["ai"] == {"used": False, "note": ""}
     rnd = client.get(f"{url}/rounds/1").json()
     assert len(rnd["players"]) == 10 and len(rnd["ticks"]) == len(rnd["players"][0]["x"])
+    english = client.get(f"{url}/report/{me}", headers={"x-lang": "en"}).json()
+    assert {s["id"]: s["facts"]["Seite"] for s in english["scenes"]} == {s["id"]: s["facts"]["Seite"] for s in rep["scenes"]}
+    assert not re.search(r"[äöüß„]|\b(der|und|nicht|Runde|Gegner|gegen|Mitspieler|bei)\b", ohne_namen(english, players)), "Deutsch im englischen Bericht"
+    assert "Round 9" in client.post(f"{url}/chat/{me}", json={"text": "What happened in round 9?"}, headers={"x-lang": "en"}).json()["t"]
     said = client.post(f"{url}/chat/{me}", json={"text": "Was war in Runde 9?"}).json()["t"]
     assert "Runde 9" in said and "[S" in said
 
     def missing():
-        raise llm.LLMError("Modell fehlt.")
+        raise llm.LLMError(T("Modell fehlt.", "Model missing."))
     monkeypatch.setattr(llm, "ensure_model", missing)
     again = run("?ai=true")
     assert "Modell fehlt." in again["ai"]["note"] and again["tips"] == rep["tips"]
     assert client.delete(url).status_code == 200 and client.get("/api/matches").json() == []
+
+
+def ohne_namen(report, players) -> str:
+    """Alle angezeigten Texte, ohne Spielernamen und ohne die internen Schlüssel."""
+    def texts(x):
+        if isinstance(x, str):
+            yield x
+        elif isinstance(x, dict):
+            yield from (t for k, v in x.items() if k not in ("area", "Im Sprung", "Duell verloren") for t in texts(v))
+        elif isinstance(x, list):
+            yield from (t for v in x for t in texts(v))
+    text = "\n".join(texts(report))
+    for p in sorted(players.values(), key=lambda p: -len(p["name"])):
+        text = text.replace(p["name"], "X")
+    return text
+
+
+def test_first_language_comes_from_windows(monkeypatch):
+    winreg = pytest.importorskip("winreg")
+    from coach.lang import pick, system_lang
+    for names, want in ((["en-US", "de-DE"], "de"), (["de-CH"], "de"), (["fr-FR", "en-GB"], "en"), ([], "en")):
+        monkeypatch.setattr(winreg, "QueryValueEx", lambda key, name, names=names: (names, 7))
+        assert system_lang() == want
+    monkeypatch.setattr(winreg, "QueryValueEx", lambda key, name: (_ for _ in ()).throw(OSError()))
+    assert system_lang() == "en"
+    assert pick({"a": [T("eins", "one")], "de": 1}, "en") == {"a": ["one"], "de": 1}
+
+
+def test_language_is_remembered_and_errors_follow_it(client):
+    assert client.post("/api/lang/en").status_code == 200 and client.get("/api/app").json()["lang"] == "en"
+    assert client.post("/api/lang/xx").status_code == 404
+    assert client.delete("/api/matches/nix").json()["detail"] == "Match nicht gefunden."
+    assert client.delete("/api/matches/nix", headers={"x-lang": "en"}).json()["detail"] == "Match not found."
+    assert client.delete("/api/matches/nix", headers={"x-lang": "fr"}).json()["detail"] == "Match not found."  # dann gilt die gespeicherte
+
+
+@pytest.mark.skipif(not DEMO.exists(), reason="Test-Replay fehlt")
+def test_old_matches_are_upgraded_when_opened(client, tmp_path):
+    from coach import store
+    m = client.post("/api/matches", content=DEMO.read_bytes()).json()
+    me, url = m["info"]["players"][0]["steamid"], f"/api/matches/{m['id']}"
+    store.save_report(m["id"], me, {"scenes": [], "tips": {}})  # Aufbau aus Version 2.2 und älter
+    (store.folder(m["id"]) / "rounds" / "1.json").write_text("{}")
+    assert client.get(f"{url}/status/{me}").json()["state"] == "none" and client.get(f"{url}/report/{me}").status_code == 404
+    client.post(f"{url}/analyse/{me}")
+    for _ in range(200):
+        if client.get(f"{url}/status/{me}").json()["state"] != "running":
+            break
+        time.sleep(0.1)
+    assert client.get(f"{url}/report/{me}").json()["tips"] is not None and client.get(f"{url}/rounds/1").json()["nades"]
 
 
 def test_map_download_is_checked(tmp_path, monkeypatch):
@@ -145,7 +202,7 @@ def test_map_download_is_checked(tmp_path, monkeypatch):
     monkeypatch.setattr(maps.httpx, "stream", contextmanager(lambda *a, **k: iter([Reply()])))
     monkeypatch.setattr(maps, "state", {"state": "running", "done": 0, "size": 1, "error": ""})
     maps._work()
-    assert maps.state["state"] == "error" and "verändert" in maps.state["error"] and not maps.installed()
+    assert maps.state["state"] == "error" and "verändert" in maps.state["error"]["de"] and not maps.installed()
 
 
 @pytest.mark.skipif(not DEMO.exists(), reason="Test-Replay fehlt")

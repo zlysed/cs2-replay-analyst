@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, field
 import numpy as np
 
 from .knowledge import place_name
+from .lang import T
 from .sight import Sight, angle_between, view_vector
 
 METER = 0.01905
@@ -25,7 +26,7 @@ class Scene:
     round: int
     tick: int
     severity: int
-    text: str
+    text: dict
     facts: dict
     others: list[str] = field(default_factory=list)
     id: str = ""
@@ -95,7 +96,7 @@ class Analysis:
         base = {
             "Seite": m.side(r, self.me), "Ort": place_name(m.data["place"][i, self.me]),
             "Sekunden seit Rundenstart": int((tick - r["live"]) / m.tick_rate),
-            "Lage": f"{mates + 1} gegen {enemies}", "Leben": int(m.data["health"][i, self.me]),
+            "Lage": T(f"{mates + 1} gegen {enemies}", f"{mates + 1} v {enemies}"), "Leben": int(m.data["health"][i, self.me]),
             "Waffe": m.data["active_weapon"][i, self.me] or "?",
         }
         return Scene(kind, r["num"], int(tick), severity, text, base | facts, [self.names[q] for q in foes])
@@ -126,12 +127,12 @@ class Analysis:
                 continue
             died = self.lost_to(r, s["tick"], 2.0)
             pct = int(round(share * 100))
-            text = (f"Erster Schuss mit {pct} % Lauftempo" + (" im Sprung" if air else "") + ", daneben"
-                    + (" und das Duell verloren." if died else "."))
+            text = T(f"Erster Schuss mit {pct} % Lauftempo" + (" im Sprung" if air else "") + ", daneben" + (" und das Duell verloren." if died else "."),
+                     f"First shot at {pct}% running speed" + (" in mid-air" if air else "") + ", missed" + (" and lost the duel." if died else "."))
             out.append(self.scene("moving_shot", r, s["tick"], 3 if died else 2, text,
                                   {"Tempo beim Schuss in Prozent": pct, "Sauber unter Prozent": 34, "Im Sprung": "ja" if air else "nein",
                                    "Abstand in Metern": meters(self.to_enemy(s["tick"], foe)[2]), "Duell verloren": "ja" if died else "nein"}, [foe]))
-        self.metrics["Saubere erste Schüsse"] = {"wert": round(100 * clean / total) if total else None, "einheit": "%", "basis": f"{total} Duell-Schüsse"}
+        self.metrics["Saubere erste Schüsse"] = {"wert": round(100 * clean / total) if total else None, "einheit": "%", "basis": T(f"{total} Duell-Schüsse", f"{total} duel shots")}
         return out
 
     def _target(self, r, tick):
@@ -176,15 +177,16 @@ class Analysis:
                               and tick <= k["tick"] <= tick + m.sec(2.5) for k in m.events["kills"])
                     if not (high or total > 20) or not hurt or (won and not died):
                         continue
-                    where = f"{cm} cm zu {'tief' if vert > 0 else 'hoch'}" if high else f"{int(round(total))}° neben dem Gegner"
-                    text = f"{self.names[q]} taucht auf, dein Fadenkreuz ist {where}" + (". Du stirbst." if died else ".")
+                    low, name, deg = vert > 0, self.names[q], int(round(total))
+                    text = T(f"{name} taucht auf, dein Fadenkreuz ist " + (f"{cm} cm zu {'tief' if low else 'hoch'}" if high else f"{deg}° neben dem Gegner") + (". Du stirbst." if died else "."),
+                             f"{name} appears, your crosshair is " + (f"{cm} cm too {'low' if low else 'high'}" if high else f"{deg}° off the enemy") + (". You die." if died else "."))
                     out.append(self.scene("crosshair", r, tick, 3 if died else 2, text,
-                                          {"Fadenkreuz-Fehler in Grad": int(round(total)), "Höhenfehler in cm": cm,
-                                           "Höhe": "zu tief" if vert > 0 else "zu hoch", "Abstand in Metern": meters(dist),
+                                          {"Fadenkreuz-Fehler in Grad": deg, "Höhenfehler in cm": cm, "Höhe entscheidend": "ja" if high else "nein",
+                                           "Höhe": T("zu tief", "too low") if low else T("zu hoch", "too high"), "Abstand in Metern": meters(dist),
                                            "Duell verloren": "ja" if died else "nein"}, [q]))
         if self.sight.known:
-            self.metrics["Fadenkreuz-Abstand beim Kontakt"] = {"wert": round(float(np.median(totals)), 1) if totals else None, "einheit": "°", "basis": f"{len(totals)} Duelle, Median"}
-            self.metrics["Höhenfehler beim Kontakt"] = {"wert": round(float(np.median(verts)), 1) if verts else None, "einheit": "°", "basis": f"{len(verts)} Duelle, Median"}
+            self.metrics["Fadenkreuz-Abstand beim Kontakt"] = {"wert": round(float(np.median(totals)), 1) if totals else None, "einheit": "°", "basis": T(f"{len(totals)} Duelle, Median", f"{len(totals)} duels, median")}
+            self.metrics["Höhenfehler beim Kontakt"] = {"wert": round(float(np.median(verts)), 1) if verts else None, "einheit": "°", "basis": T(f"{len(verts)} Duelle, Median", f"{len(verts)} duels, median")}
         return out
 
     def isolated(self):
@@ -205,12 +207,13 @@ class Analysis:
             if k["victim_traded"] or d <= 800:
                 continue
             opening = min(x["tick"] for (num, _), x in self.deaths.items() if num == r["num"]) == k["tick"]
-            text = f"Allein gestorben, nächster Mitspieler {meters(d)} m entfernt, kein Trade." + (" Es war der erste Tod der Runde." if opening else "")
+            text = T(f"Allein gestorben, nächster Mitspieler {meters(d)} m entfernt, kein Trade." + (" Es war der erste Tod der Runde." if opening else ""),
+                     f"Died alone, nearest teammate {meters(d)} m away, no trade." + (" It was the first death of the round." if opening else ""))
             out.append(self.scene("isolated", r, k["tick"] - 1, 3 if opening else 2, text,
                                   {"Nächster Mitspieler in Metern": meters(d), "Mitspieler": self.names[q],
                                    "Erster Tod der Runde": "ja" if opening else "nein"}, [m.p(k["attacker_steamid"])]))
-        self.metrics["Getradete Tode"] = {"wert": round(100 * traded / n) if n else None, "einheit": "%", "basis": f"{n} Tode"}
-        self.metrics["Abstand zum nächsten Mitspieler beim Tod"] = {"wert": meters(np.median(dists)) if dists else None, "einheit": "m", "basis": "Median"}
+        self.metrics["Getradete Tode"] = {"wert": round(100 * traded / n) if n else None, "einheit": "%", "basis": T(f"{n} Tode", f"{n} deaths")}
+        self.metrics["Abstand zum nächsten Mitspieler beim Tod"] = {"wert": meters(np.median(dists)) if dists else None, "einheit": "m", "basis": T("Median", "Median")}
         return out
 
     def multi_angle(self):
@@ -231,9 +234,10 @@ class Analysis:
             look = view_vector(m.data["yaw"][i, self.me], 0.0)
             off = float(angle_between(look, (self.sight.eye(i, killer) - eye) * [1, 1, 0])) if killer is not None else 0.0
             if len(open_foes) >= 2 and spread >= 60:
-                text = f"{len(open_foes)} Gegner sahen dich gleichzeitig, {int(spread)}° auseinander."
+                text = T(f"{len(open_foes)} Gegner sahen dich gleichzeitig, {int(spread)}° auseinander.", f"{len(open_foes)} enemies saw you at once, {int(spread)}° apart.")
             elif off >= 75:
-                text = f"{self.names[killer]} erwischt dich {'von hinten' if off >= 130 else 'von der Seite'}, {int(off)}° neben deiner Blickrichtung."
+                text = T(f"{self.names[killer]} erwischt dich {'von hinten' if off >= 130 else 'von der Seite'}, {int(off)}° neben deiner Blickrichtung.",
+                         f"{self.names[killer]} catches you from {'behind' if off >= 130 else 'the side'}, {int(off)}° off your line of sight.")
                 open_foes = [killer]
             else:
                 continue
@@ -270,10 +274,12 @@ class Analysis:
                 continue
             killed = [x for x in m.events["kills"] if x["attacker_steamid"] == self.sid and abs(x["tick"] - h["tick"]) <= m.sec(1)]
             hp, secs = int(m.get("health", k["tick"] - 1, self.me)), (k["tick"] - h["tick"]) / m.tick_rate
-            what = f"dem Kill an {killed[0]['victim_name']}" if killed else ("deinem Treffer" if h["attacker_steamid"] == self.sid else "dem ersten Treffer auf dich")
+            victim = killed[0]["victim_name"] if killed else ""
+            what = (T(f"dem Kill an {victim}", f"the kill on {victim}") if killed else T("deinem Treffer", "your hit") if h["attacker_steamid"] == self.sid
+                    else T("dem ersten Treffer auf dich", "the first hit on you"))
             self._repeeked.add(r["num"])
             out.append(self.scene("repeek", r, k["tick"] - 1, 3 if killed or hp < 50 else 2,
-                                  f"{secs:.0f} s nach {what} von derselben Stelle nochmal gepeekt und gestorben.",
+                                  T(f"{secs:.0f} s nach {what['de']} von derselben Stelle nochmal gepeekt und gestorben.", f"Peeked again from the same spot {secs:.0f} s after {what['en']} and died."),
                                   {"Sekunden nach erstem Kontakt": int(round(secs)), "Vorher": what, "Abstand zur ersten Stelle in Metern": meters(moved)},
                                   [m.p(k["attacker_steamid"])]))
         return out
@@ -294,7 +300,7 @@ class Analysis:
             if not len(xy) or np.nanmax(np.linalg.norm(xy - xy[0], axis=1)) > 120:
                 continue
             secs = int((k["tick"] - t0) / m.tick_rate)
-            out.append(self.scene("static", r, k["tick"] - 1, 2, f"Nach deinen Schüssen {secs} s an derselben Stelle geblieben und dort gestorben.",
+            out.append(self.scene("static", r, k["tick"] - 1, 2, T(f"Nach deinen Schüssen {secs} s an derselben Stelle geblieben und dort gestorben.", f"Stayed in the same spot for {secs} s after your shots and died there."),
                                   {"Sekunden am selben Platz": secs}, [m.p(k["attacker_steamid"])]))
         return out
 
@@ -316,11 +322,13 @@ class Analysis:
                 continue
             if best >= 0.8 and max(b["duration"] for b in team) < best:
                 continue
-            names = ["dich selbst" if b["victim_steamid"] == self.sid else b["victim_name"] for b in team]
-            text = ("Flash blendet " + " und ".join(names) + (", aber keinen Gegner." if best < 0.8 else " länger als den Gegner.")) if team else "Flash blendet keinen Gegner."
+            names = lambda you: [you if b["victim_steamid"] == self.sid else b["victim_name"] for b in team]
+            text = (T("Flash blendet " + " und ".join(names("dich selbst")) + (", aber keinen Gegner." if best < 0.8 else " länger als den Gegner."),
+                      "Flash blinds " + " and ".join(names("yourself")) + (" but no enemy." if best < 0.8 else " longer than the enemy.")) if team
+                    else T("Flash blendet keinen Gegner.", "Flash blinds no enemy."))
             out.append(self.scene("bad_flash", r, g["end_tick"], 3 if team else 1, text,
-                                  {"Längste Gegner-Blendung in Sekunden": round(best, 1), "Geblendete Mitspieler": ", ".join(names) or "keine"}))
-        self.metrics["Wirksame Flashes"] = {"wert": round(100 * good / thrown) if thrown else None, "einheit": "%", "basis": f"{thrown} geworfen"}
+                                  {"Längste Gegner-Blendung in Sekunden": round(best, 1), "Geblendete Mitspieler": T(", ".join(names("dich selbst")) or "keine", ", ".join(names("yourself")) or "none")}))
+        self.metrics["Wirksame Flashes"] = {"wert": round(100 * good / thrown) if thrown else None, "einheit": "%", "basis": T(f"{thrown} geworfen", f"{thrown} thrown")}
         return out
 
     def unused_util(self):
@@ -336,9 +344,9 @@ class Analysis:
             if n < 2 or k["tick"] - r["live"] < m.sec(25):
                 continue
             items = ", ".join(f"{c}x {x}" for x, c in have.items())
-            out.append(self.scene("unused_util", r, k["tick"] - 1, 2 if n >= 3 else 1, f"Gestorben mit {n} ungenutzten Granaten ({items}).",
+            out.append(self.scene("unused_util", r, k["tick"] - 1, 2 if n >= 3 else 1, T(f"Gestorben mit {n} ungenutzten Granaten ({items}).", f"Died with {n} unused grenades ({items})."),
                                   {"Übrige Granaten": n, "Welche": items}))
-        self.metrics["Granaten übrig beim Tod"] = {"wert": round(float(np.mean(left)), 1) if left else None, "einheit": "", "basis": f"Schnitt über {len(left)} Tode"}
+        self.metrics["Granaten übrig beim Tod"] = {"wert": round(float(np.mean(left)), 1) if left else None, "einheit": "", "basis": T(f"Schnitt über {len(left)} Tode", f"average over {len(left)} deaths")}
         return out
 
     def run(self) -> list[Scene]:

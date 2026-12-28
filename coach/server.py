@@ -12,6 +12,7 @@ from urllib.parse import unquote
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as AnyHTTPException
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -19,15 +20,28 @@ from . import __version__, advice, llm, maps, steam, store
 from .config import DATA, PORT, STATIC
 from .demo import DemoError, load_match
 from .knowledge import TYPES
-from .radar import radar
-from .report import build_report, replay_round, scoreboard
-from .sight import load_checker
+from .lang import LANGS, T, pick
+from .radar import icons, radar
+from .report import VERSION, build_report, localize, replay_round, scoreboard
+from .sight import Sight, load_checker
 
 LIMIT = 3 * 1024**3
+TOO_BIG = T("Die Datei ist größer als 3 GB.", "The file is larger than 3 GB.")
 HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 app = FastAPI(title="CS2 Replay Analyst", docs_url=None, redoc_url=None, openapi_url=None)
 jobs: dict[tuple[str, str], dict] = {}
 work = threading.Lock()  # eine Analyse zur Zeit, das schont den PC
+
+
+def _lang(request: Request) -> str:
+    """Die Oberfläche schickt ihre Sprache mit, sonst gilt die gespeicherte."""
+    wish = request.headers.get("x-lang")
+    return wish if wish in LANGS else store.lang()
+
+
+@app.exception_handler(AnyHTTPException)
+async def failed(request: Request, exc: AnyHTTPException):
+    return JSONResponse({"detail": pick(exc.detail, _lang(request))}, exc.status_code)
 
 
 @app.middleware("http")
@@ -35,7 +49,7 @@ async def local_only(request: Request, call_next):
     """Fremde Webseiten im Browser dürfen den lokalen Server nicht benutzen."""
     origin = request.headers.get("origin")
     if request.headers.get("host") not in HOSTS or (origin and origin.removeprefix("http://") not in HOSTS):
-        return JSONResponse({"detail": "Nur lokal erreichbar."}, 403)
+        return JSONResponse({"detail": pick(T("Nur lokal erreichbar.", "Only available locally."), _lang(request))}, 403)
     response = await call_next(request)
     response.headers.setdefault("Cache-Control", "no-cache")  # nach einem Update nie alte Oberfläche mischen
     return response
@@ -59,19 +73,24 @@ def _unpack(src: Path, dst: Path):
             while chunk := a.read(1 << 20):
                 size += len(chunk)
                 if size > LIMIT:
-                    raise DemoError("Die Datei ist größer als 3 GB.")
+                    raise DemoError(TOO_BIG)
                 b.write(chunk)
     except DemoError:
         raise
     except Exception as exc:
-        raise DemoError("Die Datei konnte nicht entpackt werden. Ist der Download vollständig?") from exc
+        raise DemoError(T("Die Datei konnte nicht entpackt werden. Ist der Download vollständig?", "The file could not be unpacked. Is the download complete?")) from exc
     if dst.open("rb").read(7) != b"PBDEMS2":
-        raise DemoError("Das ist kein CS2-Replay. Erwartet wird eine .dem-Datei (auch als .zst, .gz oder .bz2).")
+        raise DemoError(T("Das ist kein CS2-Replay. Erwartet wird eine .dem-Datei (auch als .zst, .gz oder .bz2).",
+                          "This is not a CS2 replay. A .dem file is expected (also as .zst, .gz or .bz2)."))
 
 
 def _evaluate(match_id: str, m) -> dict:
-    """Wertet alle Spieler aus, speichert ihre Berichte und liefert die Match-Übersicht."""
+    """Wertet alle Spieler aus, speichert Berichte und Rundendaten und liefert die Match-Übersicht."""
     checker = load_checker(m.map_name)
+    rounds, sight = store.folder(match_id) / "rounds", Sight(m, checker)
+    rounds.mkdir(exist_ok=True)
+    for r in m.rounds:
+        (rounds / f"{r['num']}.json").write_text(json.dumps(replay_round(m, r, sight), separators=(",", ":")), "utf8")
     reports = {p["steamid"]: build_report(m, p["steamid"], checker) for p in m.players}
     for steamid, rep in reports.items():
         store.save_report(match_id, steamid, rep)
@@ -84,9 +103,6 @@ def _ingest(match_id: str, raw: Path, name: str) -> dict:
     _unpack(raw, demo)
     raw.unlink()
     m = load_match(demo)
-    (folder / "rounds").mkdir()
-    for r in m.rounds:
-        (folder / "rounds" / f"{r['num']}.json").write_text(json.dumps(replay_round(m, r)), "utf8")
     store.add_match(match_id, name, m.map_name, _evaluate(match_id, m))
     radar(m.map_name)
     return store.match(match_id)
@@ -104,12 +120,12 @@ async def upload(request: Request):
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > LIMIT:
-                    raise DemoError("Die Datei ist größer als 3 GB.")
+                    raise DemoError(TOO_BIG)
                 f.write(chunk)
         return await run_in_threadpool(_ingest, match_id, raw, name)
     except DemoError as exc:
         shutil.rmtree(folder, ignore_errors=True)
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, exc.args[0]) from exc
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
@@ -123,67 +139,82 @@ def list_matches():
 def _match(match_id: str) -> dict:
     m = store.match(match_id)
     if not m:
-        raise HTTPException(404, "Match nicht gefunden.")
+        raise HTTPException(404, T("Match nicht gefunden.", "Match not found."))
     return m
+
+
+def _player(match_id: str, steamid: str):
+    if steamid not in {p["steamid"] for p in _match(match_id)["info"]["players"]}:
+        raise HTTPException(404, T("Spieler nicht im Replay.", "Player is not in the replay."))
 
 
 @app.delete("/api/matches/{match_id}")
 def remove(match_id: str):
     _match(match_id)
     if any(k[0] == match_id and j["state"] == "running" for k, j in jobs.items()):
-        raise HTTPException(409, "Dieses Match wird gerade analysiert.")
+        raise HTTPException(409, T("Dieses Match wird gerade analysiert.", "This match is being analysed right now."))
     store.delete(match_id)
     return {"ok": True}
 
 
-def _analyse(match_id: str, steamid: str, job: dict, ai: bool):
+def _analyse(match_id: str, steamid: str, job: dict, ai: bool, lang: str):
     with work:
         try:
             if not ai:
-                job["text"] = "Alle Spieler werden ausgewertet"
+                job["text"] = T("Alle Spieler werden ausgewertet", "Analysing all players")
                 store.set_info(match_id, _evaluate(match_id, load_match(store.folder(match_id) / "demo.dem")))
             else:
-                rep = _report(match_id, steamid)
+                raw = _report(match_id, steamid)
+                rep = localize(raw, lang)
                 try:
-                    job["text"] = "KI wird geladen"
-                    llm.enrich(rep, lambda t: job.update(text=t))
+                    job["text"] = T("KI wird geladen", "Loading the AI")
+                    llm.enrich(rep, lambda t: job.update(text=t), lang)
+                    raw["ai"] = rep["ai"] | {"lang": lang, "tips": rep["tips"], "summary": rep["summary"],
+                                             "weak": {w["type"]: {k: w[k] for k in ("analysis", "goal")} for w in rep["weaknesses"]}}
                 except llm.LLMError as exc:
-                    rep["ai"] = {"used": False, "note": f"{exc} Du siehst die Tipps des eingebauten Coachs."}
-                store.save_report(match_id, steamid, rep)
+                    raw["ai"] = {"used": False, "note": T(f"{exc.args[0]['de']} Du siehst die Tipps des eingebauten Coachs.",
+                                                          f"{exc.args[0]['en']} You see the tips of the built-in coach.")}
+                store.save_report(match_id, steamid, raw)
             job["state"] = "done"
         except DemoError as exc:
-            job.update(state="error", text=str(exc))
+            job.update(state="error", text=exc.args[0])
         except Exception as exc:
-            job.update(state="error", text=f"Unerwarteter Fehler bei der Analyse ({type(exc).__name__}).")
+            job.update(state="error", text=T(f"Unerwarteter Fehler bei der Analyse ({type(exc).__name__}).", f"Unexpected error during the analysis ({type(exc).__name__})."))
             raise
 
 
 @app.post("/api/matches/{match_id}/analyse/{steamid}")
-def analyse(match_id: str, steamid: str, ai: bool = False):
-    if steamid not in {p["steamid"] for p in _match(match_id)["info"]["players"]}:
-        raise HTTPException(404, "Spieler nicht im Replay.")
-    key = (match_id, steamid)
+def analyse(match_id: str, steamid: str, request: Request, ai: bool = False):
+    _player(match_id, steamid)
+    lang, key = _lang(request), (match_id, steamid)
     if jobs.get(key, {}).get("state") != "running":
-        jobs[key] = {"state": "running", "text": "Wartet auf eine andere Analyse" if work.locked() else "Startet"}
-        threading.Thread(target=_analyse, args=(*key, jobs[key], ai), daemon=True).start()
-    return jobs[key]
+        jobs[key] = {"state": "running", "text": T("Wartet auf eine andere Analyse", "Waiting for another analysis") if work.locked() else T("Startet", "Starting")}
+        threading.Thread(target=_analyse, args=(*key, jobs[key], ai, lang), daemon=True).start()
+    return pick(jobs[key], lang)
 
 
 @app.get("/api/matches/{match_id}/status/{steamid}")
-def status(match_id: str, steamid: str):
-    return jobs.get((match_id, steamid)) or {"state": "done" if store.report(match_id, steamid) else "none", "text": ""}
+def status(match_id: str, steamid: str, request: Request):
+    job = jobs.get((match_id, steamid))
+    return pick(job, _lang(request)) if job else {"state": "done" if _current(match_id, steamid) else "none", "text": ""}
+
+
+def _current(match_id: str, steamid: str) -> dict | None:
+    """Gespeicherter Bericht, aber nur im aktuellen Aufbau."""
+    rep = store.report(match_id, steamid)
+    return rep if rep and rep.get("v") == VERSION else None
 
 
 def _report(match_id: str, steamid: str) -> dict:
-    rep = store.report(match_id, steamid)
+    rep = _current(match_id, steamid)
     if not rep:
-        raise HTTPException(404, "Noch keine Analyse vorhanden.")
+        raise HTTPException(404, T("Noch keine Analyse vorhanden.", "There is no analysis yet."))
     return rep
 
 
 @app.get("/api/matches/{match_id}/report/{steamid}")
-def get_report(match_id: str, steamid: str):
-    return _report(match_id, steamid)
+def get_report(match_id: str, steamid: str, request: Request):
+    return localize(_report(match_id, steamid), _lang(request))
 
 
 @app.get("/api/matches/{match_id}/rounds/{num}")
@@ -191,20 +222,27 @@ def get_round(match_id: str, num: int):
     _match(match_id)
     path = store.folder(match_id) / "rounds" / f"{num}.json"
     if not path.exists():
-        raise HTTPException(404, "Runde nicht gefunden.")
+        raise HTTPException(404, T("Runde nicht gefunden.", "Round not found."))
     return FileResponse(path, media_type="application/json")
 
 
 @app.get("/api/app")
 def app_info():
-    return {"version": __version__, "me": store.me(), "maps": maps.installed(), "licenses": (STATIC / "lizenzen.txt").exists()}
+    return {"version": __version__, "lang": store.lang(), "me": store.me(), "maps": maps.installed(), "licenses": (STATIC / "lizenzen.txt").exists()}
 
 
 @app.post("/api/matches/{match_id}/me/{steamid}")
 def choose_me(match_id: str, steamid: str):
-    if steamid not in {p["steamid"] for p in _match(match_id)["info"]["players"]}:
-        raise HTTPException(404, "Spieler nicht im Replay.")
+    _player(match_id, steamid)
     store.set_me(steamid)
+    return {"ok": True}
+
+
+@app.post("/api/lang/{lang}")
+def choose_lang(lang: str):
+    if lang not in LANGS:
+        raise HTTPException(404)
+    store.set_pref("lang", lang)
     return {"ok": True}
 
 
@@ -214,20 +252,20 @@ def open_replays():
     try:
         steam.open_replays()
     except FileNotFoundError as exc:
-        raise HTTPException(404, str(exc)) from exc
+        raise HTTPException(404, exc.args[0]) from exc
     except OSError as exc:
-        raise HTTPException(500, "Windows konnte den Replay-Ordner nicht öffnen.") from exc
+        raise HTTPException(500, T("Windows konnte den Replay-Ordner nicht öffnen.", "Windows could not open the replay folder.")) from exc
     return {"ok": True}
 
 
 @app.get("/api/setup")
-def setup_state():
-    return maps.state
+def setup_state(request: Request):
+    return pick(maps.state, _lang(request))
 
 
 @app.post("/api/setup")
-def setup_start():
-    return maps.start()
+def setup_start(request: Request):
+    return pick(maps.start(), _lang(request))
 
 
 @app.get("/api/ai")
@@ -237,8 +275,13 @@ def ai_model():
 
 
 @app.get("/api/types")
-def types():
-    return TYPES
+def types(request: Request):
+    return pick(TYPES, _lang(request))
+
+
+@app.get("/api/icons")
+def get_icons():
+    return icons()
 
 
 @app.get("/api/radar/{file}.png")
@@ -266,19 +309,20 @@ class Question(BaseModel):
 
 
 @app.post("/api/matches/{match_id}/chat/{steamid}")
-def chat(match_id: str, steamid: str, q: Question):
-    rep = _report(match_id, steamid)
+def chat(match_id: str, steamid: str, q: Question, request: Request):
+    lang = _lang(request)
+    rep = localize(_report(match_id, steamid), lang)
     if not rep["ai"]["used"]:
-        line = json.dumps({"t": advice.answer(rep, q.text, q.round)}) + "\n"
+        line = json.dumps({"t": advice.answer(rep, q.text, q.round, lang)}) + "\n"
         return StreamingResponse(iter([line]), media_type="application/x-ndjson")
-    msgs = llm.chat_messages(rep, [t.model_dump() for t in q.history], q.text, q.round)
+    msgs = llm.chat_messages(rep, [t.model_dump() for t in q.history], q.text, q.round, lang)
 
     def stream():
         try:
-            for piece in llm.chat_stream(msgs):
+            for piece in llm.chat_stream(msgs, lang):
                 yield json.dumps({"t": piece}) + "\n"
         except llm.LLMError as exc:
-            yield json.dumps({"error": str(exc)}) + "\n"
+            yield json.dumps({"error": pick(exc.args[0], lang)}) + "\n"
     return StreamingResponse(stream(), media_type="application/x-ndjson")
 
 

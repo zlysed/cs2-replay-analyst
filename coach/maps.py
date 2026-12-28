@@ -11,6 +11,7 @@ from pathlib import PurePosixPath
 import httpx
 
 from .config import GEOMETRY
+from .lang import T
 
 VERSION = "2000955"
 URL = f"https://github.com/pnxenopoulos/awpy-data/releases/download/{VERSION}/geometry.zip"
@@ -49,7 +50,7 @@ def download(progress=lambda done: None) -> int:
             progress(done)
     blob = b"".join(parts)
     if hashlib.sha256(blob).hexdigest() != SHA256:
-        raise ValueError("Die geladene Datei ist unvollständig oder verändert.")
+        raise ValueError(T("Die geladene Datei ist unvollständig oder verändert.", "The downloaded file is incomplete or was changed."))
     return unpack(blob, GEOMETRY / VERSION / "geometry")
 
 
@@ -58,11 +59,11 @@ def _work():
         download(lambda done: state.update(done=done))
         state.update(state="done")
     except httpx.HTTPError:
-        state.update(state="error", error="Die Kartendaten konnten nicht geladen werden. Prüfe deine Internetverbindung.")
+        state.update(state="error", error=T("Die Kartendaten konnten nicht geladen werden. Prüfe deine Internetverbindung.", "The map data could not be downloaded. Check your internet connection."))
     except ValueError as exc:
-        state.update(state="error", error=str(exc))
+        state.update(state="error", error=exc.args[0])
     except OSError:
-        state.update(state="error", error="Die Kartendaten konnten nicht gespeichert werden. Ist genug Speicherplatz frei?")
+        state.update(state="error", error=T("Die Kartendaten konnten nicht gespeichert werden. Ist genug Speicherplatz frei?", "The map data could not be saved. Is there enough free disk space?"))
 
 
 def start() -> dict:

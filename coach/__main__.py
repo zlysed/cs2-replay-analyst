@@ -36,8 +36,14 @@ def has_webview2() -> bool:
     return False
 
 
-def message(text: str):
+def message(de: str, en: str):
     import ctypes
+    from . import store
+    try:
+        lang = store.lang()
+    except Exception:  # auch ohne lesbare Datenbank muss die Meldung erscheinen
+        lang = "en"
+    text = de if lang == "de" else en
     ctypes.windll.user32.MessageBoxW(None, text, TITLE, 0x40)
 
 
@@ -65,7 +71,8 @@ def main():
         sys.stdout = sys.stderr = (DATA / "programm.log").open("w", encoding="utf8", buffering=1)
     try:
         if not has_webview2():
-            message("Für das Fenster fehlt die kostenlose Microsoft-Komponente „WebView2 Runtime“.\n\nLade sie bei Microsoft herunter und starte das Programm dann noch einmal:\nhttps://developer.microsoft.com/microsoft-edge/webview2/")
+            message("Für das Fenster fehlt die kostenlose Microsoft-Komponente „WebView2 Runtime“.\n\nLade sie bei Microsoft herunter und starte das Programm dann noch einmal:\nhttps://developer.microsoft.com/microsoft-edge/webview2/",
+                    "The free Microsoft component “WebView2 Runtime” needed for the window is missing.\n\nDownload it from Microsoft and start the program again:\nhttps://developer.microsoft.com/microsoft-edge/webview2/")
             return
         port = free_port(PORT)
         os.environ["CS2COACH_PORT"] = str(port)
@@ -80,7 +87,8 @@ def main():
     except Exception as exc:
         import traceback
         traceback.print_exc()
-        message(f"Das Programm konnte nicht starten ({type(exc).__name__}).\n\nDetails stehen in:\n{DATA / 'programm.log'}")
+        message(f"Das Programm konnte nicht starten ({type(exc).__name__}).\n\nDetails stehen in:\n{DATA / 'programm.log'}",
+                f"The program could not start ({type(exc).__name__}).\n\nDetails are in:\n{DATA / 'programm.log'}")
 
 
 if __name__ == "__main__":

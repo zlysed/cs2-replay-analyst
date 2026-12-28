@@ -37,7 +37,7 @@ def test_open_only_for_the_app_itself(steam, monkeypatch):
     mod, game = steam
     opened = []
     monkeypatch.setattr(mod.os, "startfile", opened.append, raising=False)
-    client = TestClient(server.app, base_url=f"http://127.0.0.1:{server.PORT}")
+    client = TestClient(server.app, base_url=f"http://127.0.0.1:{server.PORT}", headers={"x-lang": "de"})
     assert client.post("/api/replays/open").status_code == 404
     (game / "replays").mkdir()
     assert client.post("/api/replays/open", headers={"origin": "https://example.com"}).status_code == 403

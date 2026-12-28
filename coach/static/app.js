@@ -1,4 +1,4 @@
-import { api, ask, day, h, icon, mapName, num, player, post, result, tell, tone } from "./ui.js";
+import { L, api, areaName, ask, day, h, icon, lang, mapName, num, player, post, result, silent, speak, tell, tone } from "./ui.js";
 import { matchPage } from "./match.js";
 import { drawing } from "./drawings.js";
 import { scenery } from "./board.js";
@@ -12,14 +12,23 @@ function sidebar(list, info, page, id) { // info fehlt, wenn das Programm nicht 
   const link = (href, text, ico, on) => h("a", { href, "aria-current": on ? "page" : null }, icon(ico), text);
   nav.replaceChildren(...[
     h("a", { class: "brand", href: "#/" }, logo(), h("span", {}, "CS2 Replay", h("br"), "Analyst")),
-    h("nav", { "aria-label": "Hauptmenü" }, link("#/", "Matches", "matches", page === ""), link("#/lexikon", "Fehler-Lexikon", "lexikon", page === "lexikon")),
-    list.length ? h("div", { class: "recent" }, h("h2", {}, "Zuletzt"), list.slice(0, 6).map((m) => {
+    h("nav", { "aria-label": L("Hauptmenü", "Main menu") }, link("#/", "Matches", "matches", page === ""), link("#/lexikon", L("Fehler-Lexikon", "Mistake guide"), "lexikon", page === "lexikon")),
+    list.length ? h("div", { class: "recent" }, h("h2", {}, L("Zuletzt", "Recent")), list.slice(0, 6).map((m) => {
       const r = result(m, info.me);
       return h("a", { href: `#/m/${m.id}`, "aria-current": m.id === id ? "page" : null }, mapName(m.map), h("span", { class: `nums ${r.known ? r.tone : ""}` }, `${r.mine}:${r.theirs}`));
     })) : null,
-    h("footer", {}, h("p", {}, "Kostenlos und Open Source"), h("a", { href: "https://github.com/zlysed/cs2-replay-analyst", target: "_blank", rel: "noreferrer" }, info ? `Version ${info.version}` : "GitHub"), info?.licenses ? h("a", { href: "lizenzen.txt", target: "_blank" }, "Lizenzen") : null)].filter(Boolean));
+    h("div", { class: "langs", role: "group", "aria-label": L("Sprache", "Language") }, [["de", "Deutsch"], ["en", "English"]].map(([k, name]) => h("button", { lang: k, "aria-pressed": String(lang === k), onclick: () => choose(k) }, name))),
+    h("footer", {}, h("p", {}, L("Kostenlos und Open Source", "Free and open source")), h("a", { href: "https://github.com/zlysed/cs2-replay-analyst", target: "_blank", rel: "noreferrer" }, info ? `Version ${info.version}` : "GitHub"), info?.licenses ? h("a", { href: "lizenzen.txt", target: "_blank" }, L("Lizenzen", "Licences")) : null)].filter(Boolean));
 }
 
+async function choose(next) {
+  if (next === lang) return;
+  speak(next);
+  try { await post(`/lang/${next}`); } catch (e) { tell(e); }
+  route();
+}
+
+let asked = false; // die gespeicherte Sprache gilt ab dem ersten Bild
 async function route() {
   const mine = ++view, alive = () => mine === view;
   leave?.(); leave = take = null;
@@ -27,6 +36,7 @@ async function route() {
   try {
     const [list, info] = await Promise.all([api("/matches"), api("/app")]);
     if (!alive()) return;
+    if (!asked) { asked = true; if (info.lang !== lang) speak(info.lang); }
     sidebar(list, info, page, id);
     if (page === "lexikon") return lexikon(await api("/types"));
     if (page !== "m") return home(list, info, alive);
@@ -37,15 +47,15 @@ async function route() {
   } catch (e) {
     if (!alive()) return;
     if (!nav.children.length) sidebar([], null, page, id);
-    app.replaceChildren(h("div", { class: "page" }, h("h1", {}, "Das hat nicht geklappt"), h("p", { class: "lead" }, e.message), h("div", { class: "row wrap" }, h("button", { class: "btn", onclick: route }, "Erneut versuchen"), page ? h("a", { class: "btn quiet", href: "#/" }, "Zu den Matches") : null)));
+    app.replaceChildren(h("div", { class: "page" }, h("h1", {}, L("Das hat nicht geklappt", "That did not work")), h("p", { class: "lead" }, e.message), h("div", { class: "row wrap" }, h("button", { class: "btn", onclick: route }, L("Erneut versuchen", "Try again")), page ? h("a", { class: "btn quiet", href: "#/" }, L("Zu den Matches", "Go to matches")) : null)));
   }
 }
 
 function setup(alive) { // einmaliger Download der Kartendaten
   const box = h("section", { class: "setup", "aria-live": "polite" });
-  const idle = (err) => box.replaceChildren(h("div", {}, h("h2", {}, "Kartendaten laden"),
-    h("p", {}, "Einmalig nötig. Damit erkennt das Programm Wände und Sichtlinien."), err ? h("p", { class: "err" }, err) : null),
-    h("button", { class: "btn", onclick: begin }, "Laden (47 MB)"));
+  const idle = (err) => box.replaceChildren(h("div", {}, h("h2", {}, L("Kartendaten laden", "Download map data")),
+    h("p", {}, L("Einmalig nötig. Damit erkennt das Programm Wände und Sichtlinien.", "Needed once. It lets the program see walls and lines of sight.")), err ? h("p", { class: "err" }, err) : null),
+    h("button", { class: "btn", onclick: begin }, L("Laden (47 MB)", "Download (47 MB)")));
   const watch = async () => {
     if (!alive()) return;
     try {
@@ -55,7 +65,7 @@ function setup(alive) { // einmaliger Download der Kartendaten
       if (s.state === "error") return idle(s.error);
       if (s.state === "idle") return idle();
       const fill = h("i"); fill.style.width = `${(s.done / s.size) * 100}%`;
-      box.replaceChildren(h("div", { class: "grow" }, h("h2", {}, "Kartendaten werden geladen"), h("div", { class: "bar" }, fill)), h("span", { class: "nums" }, `${Math.round(s.done / 1e6)} von ${Math.round(s.size / 1e6)} MB`));
+      box.replaceChildren(h("div", { class: "grow" }, h("h2", {}, L("Kartendaten werden geladen", "Downloading map data")), h("div", { class: "bar" }, fill)), h("span", { class: "nums" }, `${Math.round(s.done / 1e6)} ${L("von", "of")} ${Math.round(s.size / 1e6)} MB`));
     } catch (e) { return idle(e.message); }
     setTimeout(watch, 400);
   };
@@ -67,38 +77,39 @@ function setup(alive) { // einmaliger Download der Kartendaten
 function home(list, info, alive) {
   const file = h("input", { type: "file", accept: ".dem,.zst,.gz,.bz2", hidden: true, onchange: () => file.files[0] && send(file.files[0]) });
   const state = h("div", { class: "state", "aria-live": "polite" });
-  const btn = h("button", { class: "btn", onclick: () => file.click() }, icon("file"), "Replay auswählen");
+  const btn = h("button", { class: "btn", onclick: () => file.click() }, icon("file"), L("Replay auswählen", "Choose replay"));
   const folder = h("button", { class: "btn quiet folder", onclick: async () => {
     try { await post("/replays/open"); if (!btn.disabled) state.replaceChildren(); }
     catch (e) { if (!btn.disabled) state.replaceChildren(h("p", { class: "err" }, e.message)); }
-  } }, icon("folder"), "CS2-Replay-Ordner öffnen");
+  } }, icon("folder"), L("CS2-Replay-Ordner öffnen", "Open CS2 replay folder"));
   const art = h("canvas", { class: "pitch", "aria-hidden": "true" });
   api("/radar/de_mirage").then((r) => scenery(art, !!r.scale), () => scenery(art, false));
   const drop = h("section", { class: `drop ${list.length ? "" : "first"}` },
     art,
-    h("div", { class: "dropin" }, h("h2", {}, "Zieh dein Replay hierher"), h("div", { class: "row wrap" }, btn, folder),
-      h("p", { class: "soft" }, "In CS2 herunterladen: Ansehen, Deine Matches, Herunterladen. FACEIT-Demos gehen auch gepackt."), state), file);
+    h("div", { class: "dropin" }, h("h2", {}, L("Zieh dein Replay hierher", "Drop your replay here")), h("div", { class: "row wrap" }, btn, folder),
+      h("p", { class: "soft" }, L("In CS2 herunterladen: Ansehen, Deine Matches, Herunterladen. FACEIT-Demos gehen auch gepackt.", "Get it in CS2: Watch, Your Matches, Download. FACEIT demos work while still compressed.")), state), file);
   take = send;
   function send(f) {
     if (btn.disabled) return;
     btn.disabled = true;
-    const fill = h("i"), text = h("p", {}, "Wird kopiert");
+    const fill = h("i"), text = h("p", {}, L("Wird kopiert", "Copying"));
     state.replaceChildren(text, h("div", { class: "bar" }, fill));
     const x = new XMLHttpRequest();
     x.open("POST", "/api/matches");
+    x.setRequestHeader("X-Lang", lang);
     x.setRequestHeader("X-Filename", encodeURIComponent(f.name));
-    x.upload.onprogress = (e) => { fill.style.width = `${(e.loaded / e.total) * 100}%`; if (e.loaded === e.total) text.textContent = "Alle Spieler werden ausgewertet"; };
+    x.upload.onprogress = (e) => { fill.style.width = `${(e.loaded / e.total) * 100}%`; if (e.loaded === e.total) text.textContent = L("Alle Spieler werden ausgewertet", "Analysing all players"); };
     const fail = (m) => { btn.disabled = false; file.value = ""; state.replaceChildren(h("p", { class: "err" }, m)); };
-    x.onerror = () => fail("Das Programm antwortet nicht. Starte es bitte neu.");
+    x.onerror = () => fail(silent());
     x.onload = () => {
       let r = {}; try { r = JSON.parse(x.responseText); } catch {}
-      if (x.status !== 200) return fail(r.detail || "Das Replay konnte nicht gelesen werden.");
+      if (x.status !== 200) return fail(r.detail || L("Das Replay konnte nicht gelesen werden.", "The replay could not be read."));
       if (alive()) location.hash = `#/m/${r.id}`;
     };
     x.send(f);
   }
   const remove = async (m) => {
-    if (!(await ask("Match löschen?", `${mapName(m.map)} vom ${day(m)} wird mit allen Analysen aus dem Programm gelöscht. Deine Originaldatei bleibt.`, "Löschen"))) return;
+    if (!(await ask(L("Match löschen?", "Delete match?"), L(`${mapName(m.map)} vom ${day(m)} wird mit allen Analysen aus dem Programm gelöscht. Deine Originaldatei bleibt.`, `${mapName(m.map)} from ${day(m)} and all its analyses will be deleted from the program. Your original file stays.`), L("Löschen", "Delete")))) return;
     try { await api(`/matches/${m.id}`, { method: "DELETE" }); } catch (e) { await tell(e); }
     route();
   };
@@ -109,19 +120,19 @@ function home(list, info, alive) {
       h("th", { scope: "row" }, h("a", { href: `#/m/${m.id}` }, thumb, h("span", {}, h("b", {}, mapName(m.map)), h("small", {}, day(m))))),
       h("td", { class: `n big ${r.known ? r.tone : ""}` }, `${r.mine}:${r.theirs}`),
       h("td", { class: "n" }, p ? `${p.kills} / ${p.deaths} / ${p.assists}` : "–"), h("td", { class: "n" }, num(p?.adr)), rate("Aim"), rate("Stellung"), rate("Granaten"),
-      h("td", { class: "n" }, h("button", { class: "iconbtn", title: "Match löschen", "aria-label": `${mapName(m.map)} vom ${day(m)} löschen`, onclick: () => remove(m) }, icon("trash"))));
+      h("td", { class: "n" }, h("button", { class: "iconbtn", title: L("Match löschen", "Delete match"), "aria-label": L(`${mapName(m.map)} vom ${day(m)} löschen`, `Delete ${mapName(m.map)} from ${day(m)}`), onclick: () => remove(m) }, icon("trash"))));
   };
   app.replaceChildren(h("div", { class: `page home ${list.length ? "" : "empty"}` }, h("h1", {}, "Matches"), info.maps ? null : setup(alive), drop,
     list.length ? h("div", { class: "scroll" }, h("table", { class: "board matches" },
-      h("thead", {}, h("tr", {}, ["Karte", "Ergebnis", "K / D / A", "ADR", "Aim", "Stellung", "Granaten", ""].map((t, i) => h("th", { scope: "col", class: i ? "n" : "" }, t)))), h("tbody", {}, list.map(row)))) : null));
+      h("thead", {}, h("tr", {}, [L("Karte", "Map"), L("Ergebnis", "Result"), "K / D / A", "ADR", "Aim", areaName("Stellung"), areaName("Granaten"), ""].map((t, i) => h("th", { scope: "col", class: i ? "n" : "" }, t)))), h("tbody", {}, list.map(row)))) : null));
 }
 
 function lexikon(types) {
   const group = (t) => (t.area === "Movement" ? "Aim" : t.area); // dieselben drei Bereiche wie bei den Werten
   const areas = ["Aim", "Stellung", "Granaten"];
-  app.replaceChildren(h("div", { class: "page lexikon" }, h("h1", {}, "Fehler-Lexikon"), areas.map((a) => h("section", {}, h("h2", { class: "area" }, a),
+  app.replaceChildren(h("div", { class: "page lexikon" }, h("h1", {}, L("Fehler-Lexikon", "Mistake guide")), areas.map((a) => h("section", {}, h("h2", { class: "area" }, areaName(a)),
     Object.entries(types).filter(([, t]) => group(t) === a).map(([k, t]) => h("article", { class: "entry" }, drawing(k),
-      h("div", {}, h("h3", {}, t.title), h("p", { class: "rule" }, t.goal), h("p", { class: "soft" }, t.why), h("p", { class: "soft" }, h("b", {}, "Übung: "), t.drill))))))));
+      h("div", {}, h("h3", {}, t.title), h("p", { class: "rule" }, t.goal), h("p", { class: "soft" }, t.why), h("p", { class: "soft" }, h("b", {}, L("Übung: ", "Drill: ")), t.drill))))))));
 }
 
 // Dateien dürfen überall im Fenster landen. Ohne Annahme würde der Browser sonst die Seite verlassen.

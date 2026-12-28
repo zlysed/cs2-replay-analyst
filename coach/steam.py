@@ -3,6 +3,8 @@ import os
 import re
 from pathlib import Path
 
+from .lang import T
+
 GAME = Path("steamapps/common/Counter-Strike Global Offensive/game/csgo")
 
 
@@ -35,8 +37,10 @@ def replay_folder() -> Path:
         if (game / "replays").is_dir():
             return game / "replays"
     if any(game.is_dir() for game in games):
-        raise FileNotFoundError("Du hast noch kein Replay heruntergeladen. Klick in CS2 auf Ansehen, Deine Matches, Herunterladen.")
-    raise FileNotFoundError("CS2 wurde auf diesem PC nicht gefunden. Wähle dein Replay über „Replay auswählen“.")
+        raise FileNotFoundError(T("Du hast noch kein Replay heruntergeladen. Klick in CS2 auf Ansehen, Deine Matches, Herunterladen.",
+                                  "You have not downloaded a replay yet. In CS2, click Watch, Your Matches, Download."))
+    raise FileNotFoundError(T("CS2 wurde auf diesem PC nicht gefunden. Wähle dein Replay über „Replay auswählen“.",
+                              "CS2 was not found on this PC. Pick your replay with “Choose replay”."))
 
 
 def open_replays():
